@@ -19,7 +19,7 @@ https://api.event.yamanashi.dev
 
 ### Prerequisites
 
-* Python 3.10 or later
+* Python 3.14 or later
 
 ### Installation
 
