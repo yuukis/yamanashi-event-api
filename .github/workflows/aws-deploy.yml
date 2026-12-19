@@ -5,6 +5,14 @@ on:
     branches:
       - main
 
+# Deploy one at a time: two runs updating eventapi-stack at once make the
+# later changeset obsolete and fail. A run in progress is never cancelled
+# (stopping the job would not stop the CloudFormation update); while it
+# runs, only the newest waiting run is kept.
+concurrency:
+  group: aws-deploy-eventapi-stack
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
