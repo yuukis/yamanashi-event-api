@@ -1,8 +1,10 @@
 version: 2
 updates:
   # Python packages. Dependabot regenerates the pip-compile lock files
-  # (requirements.txt / requirements-dev.txt) from the *.in files, so
-  # constraints written there, such as mcp<2.0.0, are respected.
+  # (requirements.txt / requirements-dev.txt) from the *.in files.
+  # An upper bound in a *.in file does not stop it: for a new major
+  # version it widens the bound (e.g. mcp<2.0.0 -> mcp<3.0.0), so pins
+  # that must hold are listed under ignore as well.
   - package-ecosystem: "pip"
     directory: "/"
     schedule:
@@ -11,6 +13,12 @@ updates:
       time: "09:00"
       timezone: "Asia/Tokyo"
     open-pull-requests-limit: 5
+    ignore:
+      # fastapi-mcp 0.4.0 breaks with mcp 2.x (Server() signature
+      # change, see #27 and #33). Remove once fastapi-mcp supports it.
+      - dependency-name: "mcp"
+        update-types:
+          - "version-update:semver-major"
     groups:
       # One PR a week for all minor and patch updates; each major update
       # gets its own PR so breaking changes can be reviewed separately.
