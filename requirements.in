@@ -10,4 +10,4 @@ python-dotenv
 mangum
 fastapi-mcp>=0.4.0
 # mcp 2.x changed Server() incompatibly with fastapi-mcp (see #27)
-mcp<2.0.0
+mcp<3.0.0
