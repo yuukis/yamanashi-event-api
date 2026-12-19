@@ -1,0 +1,5 @@
+# Test dependencies. Regenerate after requirements.txt:
+#   pip-compile --generate-hashes --strip-extras requirements-dev.in
+-c requirements.txt
+pytest
+httpx
