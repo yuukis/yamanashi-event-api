@@ -59,23 +59,6 @@ async def read_events_day_today(
                                       if_modified_since)
 
 
-@app.get("/events/today", response_model=List[Event],
-         operation_id="list_events_today_legacy",
-         summary="List today's events",
-         description="Deprecated. Use GET /events/day/today instead.",
-         deprecated=True)
-async def read_events_today_legacy(
-    response: Response,
-    background_tasks: BackgroundTasks,
-    keyword: str = None,
-    uid: str = None,
-    fields: str = None,
-    if_modified_since: str = Header(None)
-):
-    return await read_events_day_today(response, background_tasks,
-                                       keyword, uid, fields, if_modified_since)
-
-
 @app.get("/events/week/this", response_model=List[Event],
          operation_id="list_events_this_week",
          summary="List this week's events")
@@ -129,24 +112,6 @@ async def read_events_year(
                                    keyword, uid, fields, if_modified_since)
 
 
-@app.get("/events/in/{year}", response_model=List[Event],
-         operation_id="list_events_by_year_legacy",
-         summary="List events in a specific year",
-         description="Deprecated. Use GET /events/year/{year} instead.",
-         deprecated=True)
-async def read_events_in_year_legacy(
-    response: Response,
-    background_tasks: BackgroundTasks,
-    year: int = Path(ge=service.MIN_EVENT_YEAR, le=service.MAX_EVENT_YEAR),
-    keyword: str = None,
-    uid: str = None,
-    fields: str = None,
-    if_modified_since: str = Header(None)
-):
-    return await read_events_year(response, background_tasks, year,
-                                  keyword, uid, fields, if_modified_since)
-
-
 @app.get("/events/month/{year}/{month}", response_model=List[Event],
          operation_id="list_events_by_month",
          summary="List events in a specific year and month")
@@ -162,25 +127,6 @@ async def read_events_month(
 ):
     return await read_events_range(response, background_tasks,
                                    year, month, year, month,
-                                   keyword, uid, fields, if_modified_since)
-
-
-@app.get("/events/in/{year}/{month}", response_model=List[Event],
-         operation_id="list_events_by_month_legacy",
-         summary="List events in a specific year and month",
-         description="Deprecated. Use GET /events/month/{year}/{month} instead.",
-         deprecated=True)
-async def read_events_in_year_month_legacy(
-    response: Response,
-    background_tasks: BackgroundTasks,
-    year: int = Path(ge=service.MIN_EVENT_YEAR, le=service.MAX_EVENT_YEAR),
-    month: int = Path(ge=1, le=12),
-    keyword: str = None,
-    uid: str = None,
-    fields: str = None,
-    if_modified_since: str = Header(None)
-):
-    return await read_events_month(response, background_tasks, year, month,
                                    keyword, uid, fields, if_modified_since)
 
 
@@ -204,26 +150,6 @@ async def read_events_day(
 
     return build_list_response(response, events, Event, last_modified,
                                fields, if_modified_since)
-
-
-@app.get("/events/in/{year}/{month}/{day}", response_model=List[Event],
-         operation_id="list_events_by_day_legacy",
-         summary="List events on a specific day",
-         description="Deprecated. Use GET /events/day/{year}/{month}/{day} instead.",
-         deprecated=True)
-async def read_events_in_year_month_day_legacy(
-    response: Response,
-    background_tasks: BackgroundTasks,
-    year: int = Path(ge=service.MIN_EVENT_YEAR, le=service.MAX_EVENT_YEAR),
-    month: int = Path(ge=1, le=12),
-    day: int = Path(ge=1, le=31),
-    keyword: str = None,
-    uid: str = None,
-    fields: str = None,
-    if_modified_since: str = Header(None)
-):
-    return await read_events_day(response, background_tasks, year, month, day,
-                                 keyword, uid, fields, if_modified_since)
 
 
 @app.get("/events/range/from/{from_year}/{from_month}/to/{to_year}/{to_month}",
@@ -252,31 +178,6 @@ async def read_events_range(
 
     return build_list_response(response, events, Event, last_modified,
                                fields, if_modified_since)
-
-
-@app.get("/events/from/{from_year}/{from_month}/to/{to_year}/{to_month}",
-         response_model=List[Event],
-         operation_id="list_events_by_range_legacy",
-         summary="List events within a date range",
-         description="Deprecated. Use GET "
-                     "/events/range/from/{from_year}/{from_month}/to/{to_year}/{to_month} "
-                     "instead.",
-         deprecated=True)
-async def read_events_fromto_year_month_legacy(
-    response: Response,
-    background_tasks: BackgroundTasks,
-    from_year: int = Path(ge=service.MIN_EVENT_YEAR, le=service.MAX_EVENT_YEAR),
-    from_month: int = Path(ge=1, le=12),
-    to_year: int = Path(ge=service.MIN_EVENT_YEAR, le=service.MAX_EVENT_YEAR),
-    to_month: int = Path(ge=1, le=12),
-    keyword: str = None,
-    uid: str = None,
-    fields: str = None,
-    if_modified_since: str = Header(None)
-):
-    return await read_events_range(response, background_tasks,
-                                   from_year, from_month, to_year, to_month,
-                                   keyword, uid, fields, if_modified_since)
 
 
 @app.get("/events/upcoming", response_model=List[Event],
@@ -562,19 +463,6 @@ async def read_events_summary(
     for key, value in headers.items():
         response.headers[key] = value
     return summary
-
-
-@app.get("/events/summary", response_model=EventsSummary,
-         operation_id="summary_events_legacy",
-         summary="Get yearly event summary with group highlights and activity heatmap",
-         description="Deprecated. Use GET /summary/events instead.",
-         deprecated=True)
-async def read_events_summary_legacy(
-    response: Response,
-    background_tasks: BackgroundTasks,
-    if_modified_since: str = Header(None)
-):
-    return await read_events_summary(response, background_tasks, if_modified_since)
 
 
 def build_year_counts_by_group(events: List) -> dict:

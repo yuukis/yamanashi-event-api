@@ -381,16 +381,6 @@ def test_read_events_today():
     assert "description" in events[0]
 
 
-@patch("app.service.ConnpassEventRequest", MockConnpassEventRequest)
-@patch("app.service.IcalEventRequest", MockICalEventRequest)
-def test_read_events_today_legacy_path_still_works():
-    response = client.get("/events/today")
-    assert response.status_code == 200
-    events = response.json()
-    assert isinstance(events, list)
-    assert "description" in events[0]
-
-
 class MockConnpassEventRequestCapturingYmd:
     received_ymd = []
 
@@ -577,28 +567,8 @@ def test_read_events_year():
 
 @patch("app.service.ConnpassEventRequest", MockConnpassEventRequest)
 @patch("app.service.IcalEventRequest", MockICalEventRequest)
-def test_read_events_in_year_legacy_path_still_works():
-    response = client.get("/events/in/2023")
-    assert response.status_code == 200
-    events = response.json()
-    assert isinstance(events, list)
-    assert "description" in events[0]
-
-
-@patch("app.service.ConnpassEventRequest", MockConnpassEventRequest)
-@patch("app.service.IcalEventRequest", MockICalEventRequest)
 def test_read_events_month():
     response = client.get("/events/month/2023/12")
-    assert response.status_code == 200
-    events = response.json()
-    assert isinstance(events, list)
-    assert "description" in events[0]
-
-
-@patch("app.service.ConnpassEventRequest", MockConnpassEventRequest)
-@patch("app.service.IcalEventRequest", MockICalEventRequest)
-def test_read_events_in_year_month_legacy_path_still_works():
-    response = client.get("/events/in/2023/12")
     assert response.status_code == 200
     events = response.json()
     assert isinstance(events, list)
@@ -810,16 +780,6 @@ def test_read_events_day():
 
 @patch("app.service.ConnpassEventRequest", MockConnpassEventRequest)
 @patch("app.service.IcalEventRequest", MockICalEventRequest)
-def test_read_events_in_year_month_day_legacy_path_still_works():
-    response = client.get("/events/in/2024/01/28")
-    assert response.status_code == 200
-    events = response.json()
-    assert isinstance(events, list)
-    assert "description" in events[0]
-
-
-@patch("app.service.ConnpassEventRequest", MockConnpassEventRequest)
-@patch("app.service.IcalEventRequest", MockICalEventRequest)
 def test_read_events_range():
     response = client.get("/events/range/from/2023/12/to/2024/01")
     assert response.status_code == 200
@@ -832,23 +792,6 @@ def test_read_events_range():
 @patch("app.service.IcalEventRequest", MockICalEventRequest)
 def test_read_events_range_invalid():
     response = client.get("/events/range/from/2023/12/to/2022/11")
-    assert response.status_code == 400
-
-
-@patch("app.service.ConnpassEventRequest", MockConnpassEventRequest)
-@patch("app.service.IcalEventRequest", MockICalEventRequest)
-def test_read_events_fromto_year_month_legacy_path_still_works():
-    response = client.get("/events/from/2023/12/to/2024/01")
-    assert response.status_code == 200
-    events = response.json()
-    assert isinstance(events, list)
-    assert "description" in events[0]
-
-
-@patch("app.service.ConnpassEventRequest", MockConnpassEventRequest)
-@patch("app.service.IcalEventRequest", MockICalEventRequest)
-def test_read_events_fromto_year_month_invalid_legacy_path_still_works():
-    response = client.get("/events/from/2023/12/to/2022/11")
     assert response.status_code == 400
 
 
@@ -1193,20 +1136,6 @@ def test_read_events_summary_returns_304_when_not_modified_since(
     assert response.status_code == 304
     assert response.content == b""
     assert response.headers["Cache-Control"] == "public, no-cache"
-
-
-@patch("app.service.ConnpassEventRequest", MockConnpassEventRequest)
-@patch("app.service.IcalEventRequest", MockICalEventRequest)
-@patch("app.service.ConnpassGroupRequest", MockConnpassGroupRequest)
-@patch("app.service.get_groups_from_icalendar")
-def test_read_events_summary_legacy_path_still_works(mock_get_groups_from_icalendar):
-    mock_get_groups_from_icalendar.return_value = []
-
-    response = client.get("/events/summary")
-    assert response.status_code == 200
-    data = response.json()
-    assert data["from_year"] == service.MIN_EVENT_YEAR
-    assert data["granularity"] == "month"
 
 
 class MockConnpassGroupRequestNewerLastModified(MockConnpassGroupRequest):
@@ -2453,7 +2382,7 @@ def test_refresh_archive_indexes_resets_memoized_group_keys():
     assert service._archive_group_keys is None
 
 
-def test_legacy_routes_marked_deprecated_in_openapi_schema():
+def test_legacy_routes_removed():
     schema = client.get("/openapi.json").json()
     legacy = [
         "/events/today",
@@ -2464,9 +2393,14 @@ def test_legacy_routes_marked_deprecated_in_openapi_schema():
         "/events/summary",
     ]
     for path in legacy:
-        op = schema["paths"][path]["get"]
-        assert op["deprecated"] is True
-        assert op["operationId"].endswith("_legacy")
+        assert path not in schema["paths"]
+
+    for url in [
+        "/events/today", "/events/summary",
+        "/events/in/2023", "/events/in/2023/12", "/events/in/2024/01/28",
+        "/events/from/2023/12/to/2024/01",
+    ]:
+        assert client.get(url).status_code == 404
 
     canonical = [
         "/events", "/events/day/today", "/events/week/this", "/events/week/next",
@@ -2664,17 +2598,10 @@ def test_refresh_archive_excluded_from_schema_and_mcp():
     assert "refresh_archive_indexes" not in tool_names
 
 
-def test_mcp_excludes_legacy_operations():
+def test_mcp_includes_canonical_operations():
     from app.routes import mcp
 
     tool_names = {t.name for t in mcp.tools}
-    for legacy_id in [
-        "list_events_today_legacy", "list_events_by_year_legacy",
-        "list_events_by_month_legacy", "list_events_by_day_legacy",
-        "list_events_by_range_legacy", "summary_events_legacy",
-    ]:
-        assert legacy_id not in tool_names
-
     for canonical_id in [
         "list_events", "list_events_today", "list_events_this_week",
         "list_events_next_week", "list_events_upcoming", "list_events_by_year",
