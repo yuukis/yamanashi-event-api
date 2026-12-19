@@ -182,6 +182,10 @@ pip-compile --generate-hashes --strip-extras requirements-dev.in
 To upgrade everything to the latest versions, add `--upgrade` to both
 commands; to upgrade one package, add `--upgrade-package <name>`.
 
+Dependabot (`.github/dependabot.yml`) also opens these upgrades as pull
+requests: a weekly PR grouping all minor and patch updates, a separate PR
+for each major update, and a monthly PR for GitHub Actions.
+
 <!-- LICENSE -->
 ## License
 

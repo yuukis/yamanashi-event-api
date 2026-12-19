@@ -1,0 +1,31 @@
+version: 2
+updates:
+  # Python packages. Dependabot regenerates the pip-compile lock files
+  # (requirements.txt / requirements-dev.txt) from the *.in files, so
+  # constraints written there, such as mcp<2.0.0, are respected.
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Tokyo"
+    open-pull-requests-limit: 5
+    groups:
+      # One PR a week for all minor and patch updates; each major update
+      # gets its own PR so breaking changes can be reviewed separately.
+      python-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Actions used in .github/workflows
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+      timezone: "Asia/Tokyo"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
