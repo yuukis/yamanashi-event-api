@@ -33,9 +33,22 @@ AWS Lambda で動かす場合の手順です。サーバーで Docker を使う�
 | Variable | `AWS_WARM_COUNT` | 待機させる API の実行環境の数（既定は 4）。同時実行数の枠が小さい場合は減らす |
 | Variable | `AWS_CUSTOM_DOMAIN_NAME` / `AWS_CERTIFICATE_ARN` | 独自ドメインを使う場合。証明書は ACM の東京リージョンで発行 |
 
+## 新しく始める
+
+1. `AWS_SYNC_ENABLED` を `true` にしてデプロイする
+2. 最初のデータを取得する
+
+   ```bash
+   aws lambda invoke --function-name eventapi-feeds /dev/stdout
+   aws lambda invoke --function-name eventapi-sync --invocation-type Event /dev/stdout
+   ```
+
+3. 数分待ってから、`ApiUrl` で応答を確認する。`sync` の 1 回目が終わるまでは、503 が返ります
+4. 独自ドメインを使う場合は、次の「サーバーからの切り替え」の手順 6 と 7 を行う
+
 ## サーバーからの切り替え
 
-サーバーで動かしている API を AWS に移す手順です。新しく始める場合は、手順 2 と 3 は不要です。
+サーバーで動かしている API を AWS に移す手順です。
 
 1. `AWS_SYNC_ENABLED` を設定せずにデプロイし、`eventapi-feeds` を 1 回実行する
 
@@ -43,8 +56,8 @@ AWS Lambda で動かす場合の手順です。サーバーで Docker を使う�
    aws lambda invoke --function-name eventapi-feeds /dev/stdout
    ```
 
-2. サーバー の `sync` を止める。`web` は動かしたままにする
-3. サーバー の 2 つのファイルを S3 に送る。`state` には当日のリクエスト数が入っているので、必ず一緒に送る
+2. サーバーの `sync` を止める。`web` は動かしたままにする
+3. サーバーの 2 つのファイルを S3 に送る。`state` には当日のリクエスト数が入っているので、必ず一緒に送る
 
    ```bash
    aws s3 cp data/connpass-snapshot.json s3://<SnapshotBucketName>/
@@ -56,7 +69,7 @@ AWS Lambda で動かす場合の手順です。サーバーで Docker を使う�
 6. ACM で証明書を発行し、独自ドメインの変数を設定してデプロイする
 7. DNS を `CustomDomainTarget` への CNAME に変更する
 
-切り戻すときは、`AWS_SYNC_ENABLED` を `false` にしてデプロイし、S3 の 2 つのファイルを サーバー に戻してから、サーバー の `sync` を起動します。最後に DNS を戻します。
+切り戻すときは、`AWS_SYNC_ENABLED` を `false` にしてデプロイし、S3 の 2 つのファイルをサーバーに戻してから、サーバーの `sync` を起動します。最後に DNS を戻します。
 
 ## 制約
 

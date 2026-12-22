@@ -45,6 +45,10 @@ https://api.event.yamanashi.dev
     ```
 5. Access to http://localhost:8000
 
+With `CONNPASS_SNAPSHOT` empty, as in `.env.example`, every request that is not
+cached queries connpass directly, without regard to its limits (1 request per
+12 seconds and 100 per day). Prefer Docker Compose below, which keeps to them.
+
 ### Docker Compose Installation
 
 If you have Docker and Docker Compose installed, you can use the following steps to get the project running:
