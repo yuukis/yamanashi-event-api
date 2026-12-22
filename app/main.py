@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from mangum import Mangum
 from .service import config, preload_archive_indexes
-from .warm import WARM_EVENT, warm_up
+from .warm import is_warm_event, warm_up
 
 
 @asynccontextmanager
@@ -43,8 +43,6 @@ http_handler = Mangum(app)
 
 
 def lambda_handler(event, context):
-    # HTTP requests can't produce this event: API Gateway puts everything
-    # a client sends into other fields.
-    if event == WARM_EVENT:
-        return warm_up(http_handler, context)
+    if is_warm_event(event):
+        return warm_up(http_handler, event, context)
     return http_handler(event, context)
