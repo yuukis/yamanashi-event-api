@@ -1,22 +1,60 @@
-version: '3.10'
+x-app: &app
+  # Built by web only: building one tag from several services can conflict.
+  image: yamanashi-event-api
+  pull_policy: never
+  env_file:
+    - .env
+  volumes:
+    # Must be owned by UID 10001 (see docs/deployment.ja.md).
+    - ./data:/app/data
+  # Python as PID 1 would ignore the stop signal.
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+  restart: unless-stopped
+
+x-environment: &environment
+  CONNPASS_SNAPSHOT: /app/data/connpass-snapshot.json
+  FEEDS_SNAPSHOT: /app/data/feeds-snapshot.json
+  PYTHONUNBUFFERED: "1"
+
 services:
   web:
+    <<: *app
     build: .
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    pull_policy: missing
     environment:
-      CONNPASS_SNAPSHOT: /app/data/connpass-snapshot.json
-    volumes:
-      - .:/app
+      <<: *environment
+      # Only sync talks to connpass.
+      CONNPASS_API_KEY: ""
+      # Nginx's requests arrive from Docker's bridge address. Trusting every
+      # sender is fine because only this host can reach the port.
+      FORWARDED_ALLOW_IPS: "*"
     ports:
-      - ${PORT:-8000}:8000
+      # Local only by default: ports published by Docker can bypass ufw.
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-8000}:8000"
 
-  # The only connpass client: writes the snapshot the web service reads.
+  # The only connpass client: writes the connpass snapshot web reads.
   sync:
-    build: .
+    <<: *app
     command: python -m app.sync --loop
     environment:
-      CONNPASS_SNAPSHOT: /app/data/connpass-snapshot.json
-      PYTHONUNBUFFERED: "1"
-    volumes:
-      - .:/app
-    restart: unless-stopped
+      <<: *environment
+
+  # Writes the snapshot of iCalendar feeds and archive indexes web reads.
+  feeds:
+    <<: *app
+    command: python -m app.feeds --loop
+    environment:
+      <<: *environment
+      CONNPASS_API_KEY: ""

@@ -52,12 +52,22 @@ If you have Docker and Docker Compose installed, you can use the following steps
     git clone https://github.com/yuukis/yamanashi-events-api.git
     ```
 
-2. Build and run the Docker services
+2. Create `.env` and the data directory, which the containers (UID 10001) must be able to write
     ```sh
-    docker-compose up --build
+    cp .env.example .env    # and set CONNPASS_API_KEY
+    sudo install -d -m 700 -o 10001 -g 10001 data
+    ```
+    If you ran an earlier version, stop its containers and also hand over the
+    existing files: `sudo chown -R 10001:10001 data`
+
+3. Build and run the Docker services
+    ```sh
+    docker compose up --build
     ```
 
-3. Access to http://localhost:8000
+4. Access to http://localhost:8000
+
+For production, see [本番環境の構築と移行](docs/deployment.ja.md).
 
 <!-- USAGE EXAMPLES -->
 ## Usage
@@ -111,20 +121,24 @@ whatever the day's request budget can spare to backfill the full event
 history, so `/summary/*` and older months fill in over the first day or
 so. The request budget is persisted next to the snapshot
 (`*.state.json`), so restarts don't reset it. `docker-compose.yml` runs the
-job as the `sync` service. See [Configuration](docs/config.md#connpass_sync)
+job as the `sync` service, and `app.feeds` (see below) as `feeds`. See [Configuration](docs/config.md#connpass_sync)
 for its settings.
 
 `CONNPASS_SNAPSHOT` may also be an http(s) URL of a snapshot published
 elsewhere (e.g. for a serverless deployment); the API re-fetches it every
 5 minutes. Leave it unset to query connpass live per request, as before.
 
+### Feed Snapshot
+
+Setting `FEEDS_SNAPSHOT` as well makes the API read iCalendar feeds and
+archive indexes from a snapshot written by `python -m app.feeds --loop`. The
+API then never waits for an upstream server, and caches every result until a
+snapshot changes instead of recomputing it after each request.
+
 ### AWS Lambda
 
-`CONNPASS_SNAPSHOT` also accepts an `s3://bucket/key` location. Setting
-`FEEDS_SNAPSHOT` as well makes the API read iCalendar feeds and archive
-indexes from a snapshot written by `python -m app.feeds`, so that it never
-depends on in-process state. `template.yml` deploys this setup; see
-[AWS での運用](docs/aws.ja.md).
+Both variables also accept an `s3://bucket/key` location. `template.yml`
+deploys such a setup; see [AWS での運用](docs/aws.ja.md).
 
 ## MCP Server
 

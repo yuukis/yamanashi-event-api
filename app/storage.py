@@ -3,14 +3,18 @@
 boto3 is imported only when an s3:// location is used: the Lambda runtime
 ships it, and nothing else needs it installed.
 """
+import glob
 import json
 import os
 import threading
 import time
+import uuid
 from datetime import datetime, timezone
 import requests
 
 SNAPSHOT_REQUEST_TIMEOUT = 10
+# No write takes this long, so an older temporary file was abandoned.
+STALE_TMP_SECONDS = 3600
 
 _s3_client = None
 
@@ -75,10 +79,33 @@ def write_json(location: str, data):
             Body=json.dumps(data, ensure_ascii=False).encode("utf-8"))
         return
 
-    tmp = location + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False)
-    os.replace(tmp, location)
+    remove_stale_tmp_files(location)
+    # A unique name: two processes may write the same document.
+    tmp = f"{location}.{uuid.uuid4().hex}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+        os.replace(tmp, location)
+    except BaseException:
+        remove_if_exists(tmp)
+        raise
+
+
+def remove_if_exists(path: str):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
+def remove_stale_tmp_files(location: str):
+    """A process that was killed while writing can't clean up after itself."""
+    for path in glob.glob(glob.escape(location) + ".*.tmp"):
+        try:
+            if time.time() - os.path.getmtime(path) > STALE_TMP_SECONDS:
+                remove_if_exists(path)
+        except FileNotFoundError:
+            pass  # another process was faster
 
 
 def parse_timestamp(value):
