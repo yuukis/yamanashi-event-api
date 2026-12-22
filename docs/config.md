@@ -1,12 +1,13 @@
 # Configuration (`app/config.yaml`)
 
 This file controls the API's metadata and which events/groups it serves.
+To use the API for another region, see [ほかの地域で使う](customize.ja.md).
 
 ```yaml
 metadata:
   title: 'Yamanashi Tech Events API'
   description: 'This is an API for Tech events in Yamanashi prefecture.'
-  version: '1.8.2'
+  version: '1.9.0'
 
 api_client:
   user_agent: 'YamanashiTechEventAPI/{version} (+https://github.com/yuukis/yamanashi-event-api)'
@@ -32,8 +33,9 @@ OpenAPI docs at `/docs`).
 ## api_client
 
 - `user_agent`: sent as the `User-Agent` header on connpass API requests.
-  `{version}` is replaced with `metadata.version`. Optional; connpass
-  requests omit the header if unset.
+  `{version}` is replaced with `metadata.version`. Optional; if unset, the
+  HTTP library's default is sent. It tells connpass who is calling, so
+  use the URL of your own repository in a fork.
 
 ## recent_days
 
@@ -92,10 +94,9 @@ scope:
 A chapter entry scopes down to a single regional chapter inside a larger
 shared group (e.g. one national group hosting per-prefecture chapters under
 a single subdomain, where a plain entry would pull in every other chapter's
-events too). Every event from `subdomain` is fetched, only the ones whose
-*title* contains `title_keyword` are kept (checked locally, not sent to
-connpass, since connpass's own keyword search also matches
-description/address text and would pull in other chapters' events), then
+events too). `title_keyword` is sent to connpass to narrow the search, but
+connpass also matches it against descriptions and addresses. So only events
+whose *title* contains it are kept, and those are then
 re-labeled to `key`/`name`/`group_url` so they appear as their own community
 rather than the shared group's.
 
@@ -114,16 +115,16 @@ entry (no auto-generated fallback is provided for `key`/`name`: a good one
 doesn't exist without either producing a low-quality name or re-fetching the
 shared group's real name, which would defeat the purpose). `image_url` and
 `group_url` are optional; when omitted, they (along with every other
-`/groups` field with no config equivalent, e.g. `description`,
+`/groups` field with no config equivalent, e.g. `description`) fall back to
+the real shared group's own values instead of staying null. The exceptions
+are `id` and `member_users_count`, which describe the whole shared group and
+are therefore always null.
 
 The same `subdomain` cannot be configured as both a plain entry and a
 chapter entry -- the app fails to start with a clear error if it is, since
 a plain entry means "include every event" while a chapter entry means
 "include only title-matching events under a different identity," and the
 two can't both apply to the same subdomain.
-
-`member_users_count`) fall back to the real shared group's own values
-instead of staying null.
 
 ### scope.icalendar
 
