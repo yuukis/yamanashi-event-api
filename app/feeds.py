@@ -169,10 +169,16 @@ def main(argv=None, sleep=time.sleep) -> int:
                         help="keep running, once per hour")
     args = parser.parse_args(argv)
 
+    if not args.loop:
+        return 0 if all(r["status"] == "ok" for r in run()) else 1
+
     while True:
-        results = run()
-        if not args.loop:
-            return 0 if all(r["status"] == "ok" for r in results) else 1
+        try:
+            run()
+        except Exception as e:
+            # Exiting would make Docker restart the job, and so fetch every
+            # feed again, about once per minute.
+            print({"message": "feed sync failed", "detail": repr(e)})
         sleep(LOOP_INTERVAL_SECONDS)
 
 

@@ -57,6 +57,8 @@ If you have Docker and Docker Compose installed, you can use the following steps
     cp .env.example .env    # and set CONNPASS_API_KEY
     sudo install -d -m 700 -o 10001 -g 10001 data
     ```
+    If you ran an earlier version, stop its containers and also hand over the
+    existing files: `sudo chown -R 10001:10001 data`
 
 3. Build and run the Docker services
     ```sh

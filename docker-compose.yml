@@ -1,6 +1,7 @@
 x-app: &app
-  build: .
+  # Built by web only: building one tag from several services can conflict.
   image: yamanashi-event-api
+  pull_policy: never
   env_file:
     - .env
   volumes:
@@ -30,10 +31,15 @@ x-environment: &environment
 services:
   web:
     <<: *app
+    build: .
+    pull_policy: missing
     environment:
       <<: *environment
       # Only sync talks to connpass.
       CONNPASS_API_KEY: ""
+      # Nginx's requests arrive from Docker's bridge address. Trusting every
+      # sender is fine because only this host can reach the port.
+      FORWARDED_ALLOW_IPS: "*"
     ports:
       # Local only by default: ports published by Docker can bypass ufw.
       - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-8000}:8000"

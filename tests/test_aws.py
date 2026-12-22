@@ -1,6 +1,7 @@
 """Snapshots in S3, the Lambda handlers, and the API reading only snapshots."""
 import io
 import json
+import os
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -101,6 +102,28 @@ def test_s3_round_trip_and_missing_object(s3):
     assert storage.read_json(CONNPASS_LOCATION) is None
     storage.write_json(CONNPASS_LOCATION, {"a": "山梨"})
     assert storage.read_json(CONNPASS_LOCATION) == {"a": "山梨"}
+
+
+def test_failed_write_keeps_the_document_and_no_temporary_file(tmp_path):
+    path = tmp_path / "x[1].json"
+    storage.write_json(str(path), {"a": 1})
+    with pytest.raises(TypeError):
+        storage.write_json(str(path), {"a": object()})
+    assert storage.read_json(str(path)) == {"a": 1}
+    assert [p.name for p in tmp_path.iterdir()] == [path.name]
+
+
+def test_abandoned_temporary_files_are_removed(tmp_path):
+    path = tmp_path / "x[1].json"
+    old, current, other = (tmp_path / name for name in (
+        "x[1].json.a.tmp", "x[1].json.b.tmp", "y.json.a.tmp"))
+    for p in (old, current, other):
+        p.write_text("{")
+    for p in (old, other):
+        os.utime(p, (1, 1))
+    storage.write_json(str(path), {})
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
+        [path.name, current.name, other.name])
 
 
 def test_s3_failure_is_not_mistaken_for_a_missing_object(s3):
@@ -207,6 +230,27 @@ def test_feeds_loop_keeps_going_after_a_failure(s3, upstream):
         with pytest.raises(KeyboardInterrupt):
             feeds.main(["--loop"], sleep=sleep)
     assert sleeps == [3600, 3600]
+
+
+def test_feeds_loop_survives_a_local_error():
+    class Stop(BaseException):
+        pass
+
+    with patch("app.feeds.run", side_effect=OSError("disk full")) as run:
+        with pytest.raises(OSError):
+            feeds.main([])
+        run.reset_mock()
+        waits = iter([None, Stop()])
+
+        def sleep(seconds):
+            assert seconds == feeds.LOOP_INTERVAL_SECONDS
+            error = next(waits)
+            if error:
+                raise error
+
+        with pytest.raises(Stop):
+            feeds.main(["--loop"], sleep=sleep)
+        assert run.call_count == 2
 
 
 # --- API

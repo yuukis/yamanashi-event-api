@@ -41,7 +41,7 @@ jobs:
           sudo install -d -m 700 -o 10001 -g 10001 data
           echo '{"generated_at": "2026-01-01T00:00:00+00:00", "pools": {}, "groups": null}' \
             | sudo install -m 600 -o 10001 -g 10001 /dev/stdin data/connpass-snapshot.json
-          docker compose build
+          docker compose build --pull
           docker compose up -d web feeds
           curl -sSf --retry 20 --retry-delay 1 --retry-all-errors -o /dev/null http://127.0.0.1:8000/groups
 
@@ -50,6 +50,8 @@ jobs:
           test "$(docker compose exec -T web id -u)" = 10001
           docker compose exec -T web sh -c 'test ! -e .env && ! touch /app/x 2>/dev/null'
           docker compose port web 8000 | grep '^127\.0\.0\.1:'
+          # Redirects must keep the scheme Nginx reports.
+          curl -sSI -X GET -H 'X-Forwarded-Proto: https' http://127.0.0.1:8000/events/ | grep -i '^location: https://'
           docker compose run --rm --no-deps sync python -c "import app.sync"
           # The feeds job must be able to write, whether or not upstream is up.
           for i in $(seq 30); do sudo test -s data/feeds-snapshot.json && break; sleep 1; done
