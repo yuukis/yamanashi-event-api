@@ -1,0 +1,5 @@
+# Allowlist: secrets and data must never end up in the image.
+*
+!requirements.txt
+!app/
+**/__pycache__/

@@ -7,6 +7,7 @@ import json
 import os
 import threading
 import time
+import uuid
 from datetime import datetime, timezone
 import requests
 
@@ -75,7 +76,8 @@ def write_json(location: str, data):
             Body=json.dumps(data, ensure_ascii=False).encode("utf-8"))
         return
 
-    tmp = location + ".tmp"
+    # A unique name: two processes may write the same document.
+    tmp = f"{location}.{uuid.uuid4().hex}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False)
     os.replace(tmp, location)

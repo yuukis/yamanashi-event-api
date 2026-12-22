@@ -191,6 +191,24 @@ def test_feeds_lambda_saves_good_feeds_and_reports_failure(s3, upstream):
     assert list(storage.read_json(FEEDS_LOCATION)["feeds"]) == [ICAL_URL]
 
 
+def test_feeds_loop_keeps_going_after_a_failure(s3, upstream):
+    upstream.down.add(ARCHIVE_URL)
+    sleeps = []
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) == 2:
+            raise KeyboardInterrupt
+
+    with patch("app.service.feeds_snapshot_location", FEEDS_LOCATION), \
+            patch("app.service.get_ical_urls", return_value=[ICAL_URL]), \
+            patch("app.service.get_archive_urls", return_value=[ARCHIVE_URL]):
+        assert feeds.main([]) == 1
+        with pytest.raises(KeyboardInterrupt):
+            feeds.main(["--loop"], sleep=sleep)
+    assert sleeps == [3600, 3600]
+
+
 # --- API
 
 CONFIG = {**service.config, "recent_days": 90, "scope": {

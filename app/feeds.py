@@ -6,8 +6,11 @@ doesn't work where processes come and go, as on Lambda. When FEEDS_SNAPSHOT
 is set, this job fetches them instead and the API only reads the snapshot.
 
     python -m app.feeds         # fetch everything once
+    python -m app.feeds --loop  # keep running, once per hour
 """
+import argparse
 import sys
+import time
 from datetime import datetime, timezone
 import requests
 from pydantic import TypeAdapter
@@ -18,6 +21,7 @@ from .providers.archive import ArchiveException, ArchiveIndexRequest
 from .providers.icalendar import IcalEventRequest, IcalException
 
 ICAL_REQUEST_TIMEOUT = 10
+LOOP_INTERVAL_SECONDS = 3600
 
 
 class FeedSnapshot(SnapshotFile):
@@ -158,5 +162,19 @@ def lambda_handler(event, context):
     return {"results": results}
 
 
+def main(argv=None, sleep=time.sleep) -> int:
+    parser = argparse.ArgumentParser(
+        description="Save iCalendar feeds and archives for the API.")
+    parser.add_argument("--loop", action="store_true",
+                        help="keep running, once per hour")
+    args = parser.parse_args(argv)
+
+    while True:
+        results = run()
+        if not args.loop:
+            return 0 if all(r["status"] == "ok" for r in results) else 1
+        sleep(LOOP_INTERVAL_SECONDS)
+
+
 if __name__ == "__main__":
-    sys.exit(0 if all(r["status"] == "ok" for r in run()) else 1)
+    sys.exit(main())

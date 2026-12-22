@@ -1,6 +1,6 @@
 # AWS（Lambda）での運用
 
-VPS で動かす場合、このページの設定は不要です。`FEEDS_SNAPSHOT` を設定しなければ、iCalendar とアーカイブの取得は従来どおり API が行います。
+本番は VPS で運用しています（[本番環境の構築と移行](deployment.ja.md)）。このページは、AWS で動かす場合の手順です。
 
 ## 構成
 
