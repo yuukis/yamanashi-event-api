@@ -1,7 +1,8 @@
 from typing import List, Literal
-from fastapi import BackgroundTasks, Path, Query, HTTPException, Depends, Header
+from fastapi import BackgroundTasks, Path, Query, HTTPException, Depends, Header, Request
 from fastapi.responses import RedirectResponse, Response, JSONResponse
 from fastapi_mcp import FastApiMCP
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from . import service
 from .models import Event, Group
 from .models import GroupActivity, YearSummary, HeatmapBucket, EventsSummary
@@ -33,7 +34,7 @@ async def read_events(
     if_modified_since: str = Header(None)
 ):
     days = service.config["recent_days"] if "recent_days" in service.config else 90
-    now = datetime.now()
+    now = datetime.now(JST)
     dt_from = now - timedelta(days=days)
     dt_to = now + timedelta(days=days)
     return await read_events_range(response, background_tasks,
@@ -53,7 +54,7 @@ async def read_events_day_today(
     fields: str = None,
     if_modified_since: str = Header(None)
 ):
-    today = datetime.now().date()
+    today = datetime.now(JST).date()
     return await read_events_for_days(response, background_tasks,
                                       today, 1, keyword, uid, fields,
                                       if_modified_since)
@@ -70,7 +71,7 @@ async def read_events_this_week(
     fields: str = None,
     if_modified_since: str = Header(None)
 ):
-    today = datetime.now().date()
+    today = datetime.now(JST).date()
     monday = today - timedelta(days=today.weekday())
     return await read_events_for_days(response, background_tasks,
                                       monday, 7, keyword, uid, fields,
@@ -88,7 +89,7 @@ async def read_events_next_week(
     fields: str = None,
     if_modified_since: str = Header(None)
 ):
-    today = datetime.now().date()
+    today = datetime.now(JST).date()
     next_monday = today - timedelta(days=today.weekday()) + timedelta(days=7)
     return await read_events_for_days(response, background_tasks,
                                       next_monday, 7, keyword, uid, fields,
@@ -192,7 +193,7 @@ async def read_events_upcoming(
     if_modified_since: str = Header(None)
 ):
     days = service.config["recent_days"] if "recent_days" in service.config else 90
-    now = datetime.now()
+    now = datetime.now(JST)
     dt_from = now - timedelta(days=days)
     dt_to = now + timedelta(days=days)
     ym = year_month_range(dt_from.year, dt_from.month, dt_to.year, dt_to.month)
@@ -610,7 +611,7 @@ async def refresh_events(
                             detail="Refresh already performed recently")
 
     days = service.config["recent_days"] if "recent_days" in service.config else 90
-    now = datetime.now()
+    now = datetime.now(JST)
     dt_from = now - timedelta(days=days)
     dt_to = now + timedelta(days=days)
     ym = year_month_range(dt_from.year, dt_from.month, dt_to.year, dt_to.month)
@@ -671,4 +672,35 @@ mcp = FastApiMCP(app, include_operations=[
     "get_group",
     "list_group_events",
 ])
-mcp.mount_http()
+
+
+@app.api_route("/mcp", methods=["GET", "POST", "DELETE"],
+               include_in_schema=False)
+async def mcp_endpoint(request: Request):
+    """Stateless variant of mcp.mount_http(), which keeps sessions in memory:
+    on Lambda the next request of a session may reach another process. No
+    tool needs a session, so each request gets its own server instead."""
+    if request.method != "POST":
+        # GET opens a stream for server-initiated messages and DELETE ends a
+        # session. We have neither, and the MCP spec defines 405 for that.
+        return JSONResponse(status_code=405, headers={"Allow": "POST"},
+                            content={"detail": "Method Not Allowed"})
+
+    status_code = 500
+    headers = {}
+    body = b""
+
+    async def send(message):
+        nonlocal status_code, headers, body
+        if message["type"] == "http.response.start":
+            status_code = message["status"]
+            headers = {name.decode("latin-1"): value.decode("latin-1")
+                       for name, value in message.get("headers", [])}
+        elif message["type"] == "http.response.body":
+            body += message.get("body", b"")
+
+    manager = StreamableHTTPSessionManager(app=mcp.server, json_response=True,
+                                           stateless=True)
+    async with manager.run():
+        await manager.handle_request(request.scope, request.receive, send)
+    return Response(content=body, status_code=status_code, headers=headers)

@@ -118,6 +118,14 @@ for its settings.
 elsewhere (e.g. for a serverless deployment); the API re-fetches it every
 5 minutes. Leave it unset to query connpass live per request, as before.
 
+### AWS Lambda
+
+`CONNPASS_SNAPSHOT` also accepts an `s3://bucket/key` location. Setting
+`FEEDS_SNAPSHOT` as well makes the API read iCalendar feeds and archive
+indexes from a snapshot written by `python -m app.feeds`, so that it never
+depends on in-process state. `template.yml` deploys this setup; see
+[AWS での運用](docs/aws.ja.md).
+
 ## MCP Server
 
 This API also exposes an [MCP](https://modelcontextprotocol.io) server at

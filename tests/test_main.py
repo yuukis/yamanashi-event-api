@@ -411,7 +411,7 @@ def test_read_events_this_week():
     assert isinstance(events, list)
     assert "description" in events[0]
 
-    today = datetime.now().date()
+    today = datetime.now(service.JST).date()
     this_monday = today - timedelta(days=today.weekday())
     assert len(MockConnpassEventRequestCapturingYmd.received_ymd) > 0
     for ymd in MockConnpassEventRequestCapturingYmd.received_ymd:
@@ -429,7 +429,7 @@ def test_read_events_next_week():
     assert isinstance(events, list)
     assert "description" in events[0]
 
-    today = datetime.now().date()
+    today = datetime.now(service.JST).date()
     this_monday = today - timedelta(days=today.weekday())
     next_monday = this_monday + timedelta(days=7)
     assert len(MockConnpassEventRequestCapturingYmd.received_ymd) > 0
@@ -1199,7 +1199,7 @@ def test_read_events_summary_uses_extended_ttls(mock_get_groups_from_icalendar):
     # the other /events endpoints. The years/heatmap payload built from
     # it is not itself cached and is recomputed on every request.
     from_year = service.MIN_EVENT_YEAR
-    to_year = datetime.now().year
+    to_year = datetime.now(service.JST).year
     ym = [f"{y:04}{m:02}" for y in range(from_year, to_year + 1) for m in range(1, 13)]
     params = normalize_event_params(
         {"ym": ym, "keyword": None, "include_prefecture": False})
@@ -1339,7 +1339,7 @@ def test_read_groups_summary_reuses_events_summary_cache(mock_get_groups_from_ic
     assert events_response.status_code == 200
 
     from_year = service.MIN_EVENT_YEAR
-    to_year = datetime.now().year
+    to_year = datetime.now(service.JST).year
     ym = [f"{y:04}{m:02}" for y in range(from_year, to_year + 1) for m in range(1, 13)]
     params = normalize_event_params(
         {"ym": ym, "keyword": None, "include_prefecture": False})

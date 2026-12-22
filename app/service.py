@@ -8,14 +8,17 @@ from .providers.icalendar import IcalEventRequest, IcalException
 from .providers.archive import ArchiveIndexRequest, ArchiveException
 from .models import Event, Group
 from .cache import EventRequestCache
+from .feeds import FeedCache, FeedSnapshot, sync_feeds
 from .keywords import KeywordExtractor
 import dataclasses
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import yaml
 from dotenv import load_dotenv
 
 load_dotenv()
+
+JST = timezone(timedelta(hours=9))
 dirname = os.path.dirname(__file__)
 config_file = os.path.join(dirname, "config.yaml")
 
@@ -39,6 +42,11 @@ connpass_api_key = os.getenv("CONNPASS_API_KEY")
 connpass_snapshot_location = os.getenv("CONNPASS_SNAPSHOT") or None
 connpass_snapshot = (ConnpassSnapshot(connpass_snapshot_location)
                      if connpass_snapshot_location else None)
+# Path or s3:// location of the snapshot written by app/feeds.py. When set,
+# iCalendar feeds and archive indexes are served from it as well.
+feeds_snapshot_location = os.getenv("FEEDS_SNAPSHOT") or None
+feeds_snapshot = (FeedSnapshot(feeds_snapshot_location)
+                  if feeds_snapshot_location else None)
 events_refresh_token = os.getenv("EVENTS_REFRESH_TOKEN")
 try:
     events_refresh_min_interval = int(
@@ -47,6 +55,38 @@ try:
         events_refresh_min_interval = 60
 except ValueError:
     events_refresh_min_interval = 60
+
+
+# Results computed from the current snapshots; see snapshot_version().
+SNAPSHOT_CACHE_MAX_ENTRIES = 50
+_snapshot_cache = (None, EventRequestCache())
+
+
+def feed_cache():
+    if feeds_snapshot is None:
+        return cache
+    return FeedCache(feeds_snapshot, cache)
+
+
+def snapshot_version():
+    """Identifies the data being served when all of it comes from snapshots,
+    else None.
+
+    Results are then cached until the version changes, instead of being
+    refreshed by a background task after every response: Lambda only returns
+    a response once its background tasks have finished."""
+    if connpass_snapshot is None or feeds_snapshot is None:
+        return None
+    return connpass_snapshot.version(), feeds_snapshot.version()
+
+
+def get_snapshot_cache(version) -> EventRequestCache:
+    global _snapshot_cache
+    current, entries = _snapshot_cache
+    if current != version or len(entries) >= SNAPSHOT_CACHE_MAX_ENTRIES:
+        entries = EventRequestCache()
+        _snapshot_cache = (version, entries)
+    return entries
 
 
 def normalize_event_params(params):
@@ -80,6 +120,16 @@ def get_events(params,
     last_modified = None
 
     params = normalize_event_params(params)
+
+    version = snapshot_version()
+    if version is not None:
+        entries = get_snapshot_cache(version)
+        events, last_modified = get_events_from_cache(entries, params)
+        if events is None:
+            events, last_modified = request_events(params)
+            entries.set(params, Event.to_json(events),
+                        last_modified=last_modified, ex=ex)
+        return events, last_modified
 
     events, last_modified = get_events_from_cache(cache, params)
 
@@ -202,14 +252,14 @@ def request_events(params, cache_ttl: int = None,
                     r = IcalEventRequest(url=ical_url,
                                          key=key, name=name,
                                          image_url=image_url, group_url=group_url,
-                                         ym=ym, ymd=ymd, cache=cache)
+                                         ym=ym, ymd=ymd, cache=feed_cache())
                     events += r.get_events()
                     last_modified = max(last_modified, r.get_last_modified())
 
             if "scope" in config and "archives" in config["scope"]:
                 for url in get_archive_urls(config):
                     r = ArchiveIndexRequest(url=url,
-                                            ym=ym, ymd=ymd, cache=cache)
+                                            ym=ym, ymd=ymd, cache=feed_cache())
                     events += r.get_events()
                     last_modified = max(last_modified, r.get_last_modified())
 
@@ -244,13 +294,15 @@ def get_archive_group_keys() -> frozenset:
     frozenset so callers can't mutate the shared cache)."""
     global _archive_group_keys, cache
 
-    if _archive_group_keys is not None:
+    # With a feed snapshot, reading the keys is cheap and they can change
+    # at any time, so don't memoize them.
+    if _archive_group_keys is not None and feeds_snapshot is None:
         return _archive_group_keys
 
     keys = set()
     if "scope" in config and "archives" in config["scope"]:
         for url in get_archive_urls(config):
-            r = ArchiveIndexRequest(url=url, cache=cache)
+            r = ArchiveIndexRequest(url=url, cache=feed_cache())
             keys |= {g.key for g in r.get_groups()}
 
     _archive_group_keys = frozenset(keys)
@@ -320,7 +372,7 @@ def request_events_for_group(source: dict, group_key, ym, ymd, cache_ttl: int,
     elif source["type"] == "icalendar":
         r = IcalEventRequest(url=source["ical_url"], key=group_key,
                              name=source["name"], group_url=source["group_url"],
-                             ym=ym, ymd=ymd, cache=cache)
+                             ym=ym, ymd=ymd, cache=feed_cache())
         events += r.get_events()
         last_modified = max(last_modified, r.get_last_modified())
 
@@ -328,7 +380,7 @@ def request_events_for_group(source: dict, group_key, ym, ymd, cache_ttl: int,
     if source["type"] == "archive" or source.get("also_archive"):
         # Archive indexes have no per-group query -- filter client-side.
         for url in get_archive_urls(config):
-            r = ArchiveIndexRequest(url=url, ym=ym, ymd=ymd, cache=cache)
+            r = ArchiveIndexRequest(url=url, ym=ym, ymd=ymd, cache=feed_cache())
             events += [ev for ev in r.get_events() if ev.group_key == group_key]
             last_modified = max(last_modified, r.get_last_modified())
 
@@ -394,6 +446,18 @@ def get_groups(params,
 
     last_modified = None
 
+    version = snapshot_version()
+    if version is not None:
+        entries = get_snapshot_cache(version)
+        # Events and groups share the cache; keep their keys apart.
+        key = {"groups": params}
+        groups, last_modified = get_groups_from_cache(entries, key)
+        if groups is None:
+            groups, last_modified = request_groups(params)
+            entries.set(key, Group.to_json(groups),
+                        last_modified=last_modified, ex=3600*72)
+        return groups, last_modified
+
     groups, last_modified = get_groups_from_cache(cache, params)
 
     if groups is None:
@@ -416,7 +480,7 @@ def get_full_history(
 
     Returns (events, groups, from_year, to_year, last_modified)."""
     from_year = MIN_EVENT_YEAR
-    to_year = datetime.now().year
+    to_year = datetime.now(JST).year
     ym = [f"{y:04}{m:02}" for y in range(from_year, to_year + 1) for m in range(1, 13)]
 
     events, last_modified = get_events(
@@ -493,7 +557,7 @@ def request_groups(params) -> Tuple[List[Group], datetime]:
 
         if "scope" in config and "archives" in config["scope"]:
             for url in get_archive_urls(config):
-                r = ArchiveIndexRequest(url=url, cache=cache)
+                r = ArchiveIndexRequest(url=url, cache=feed_cache())
                 groups += r.get_groups()
                 last_modified = max(last_modified, r.get_last_modified())
 
@@ -717,7 +781,7 @@ def get_groups_from_icalendar(config):
 def get_groups_from_archives(config):
     groups = []
     for url in get_archive_urls(config):
-        r = ArchiveIndexRequest(url=url, cache=cache)
+        r = ArchiveIndexRequest(url=url, cache=feed_cache())
         groups += r.get_groups()
 
     return groups
@@ -726,7 +790,7 @@ def get_groups_from_archives(config):
 def preload_archive_indexes():
     for url in get_archive_urls(config):
         try:
-            r = ArchiveIndexRequest(url=url, cache=cache)
+            r = ArchiveIndexRequest(url=url, cache=feed_cache())
             r.preload()
         except ArchiveException as e:
             print({
@@ -743,6 +807,14 @@ def refresh_archive_indexes():
     forever. Used by the admin refresh endpoint so a running process can
     pick up archive changes without a restart."""
     global _archive_group_keys
+
+    if feeds_snapshot is not None:
+        # Written back, so that every process serves the new content.
+        archive_urls = get_archive_urls(config)
+        results = sync_feeds(feeds_snapshot_location, get_ical_urls(config),
+                             archive_urls)
+        feeds_snapshot.expire()
+        return [r for r in results if r["url"] in archive_urls]
 
     results = []
     for url in get_archive_urls(config):
@@ -762,6 +834,11 @@ def refresh_archive_indexes():
     # call to get_archive_group_keys() recomputes it from the fresh data.
     _archive_group_keys = None
     return results
+
+
+def get_ical_urls(config):
+    return [entry["ical_url"]
+            for entry in config.get("scope", {}).get("icalendar", [])]
 
 
 def get_archive_urls(config):

@@ -1,0 +1,352 @@
+"""Snapshots in S3, the Lambda handlers, and the API reading only snapshots."""
+import io
+import json
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import patch
+import pytest
+import requests
+from fastapi.testclient import TestClient
+from app import feeds, service, storage, sync
+from app.main import app
+from app.providers.connpass_snapshot import ConnpassSnapshot, PREFECTURE_POOL
+from tests.test_connpass_snapshot import pool, raw_event
+from tests.test_sync import FakeClock, FakeConnpass, QUERY
+
+client = TestClient(app)
+ICAL_URL = "https://example.com/a.ics"
+ARCHIVE_URL = "https://example.com/index.json"
+CONNPASS_LOCATION = "s3://bucket/connpass-snapshot.json"
+FEEDS_LOCATION = "s3://bucket/feeds-snapshot.json"
+T0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
+
+ICAL = "\r\n".join([
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//t//t//EN", "BEGIN:VEVENT",
+    "UID:ical-1", "SUMMARY:Meetup", "URL:https://example.com/1",
+    "DTSTART:20261210T100000Z", "DTEND:20261210T110000Z",
+    "LAST-MODIFIED:20261101T000000Z", "END:VEVENT", "END:VCALENDAR", ""])
+
+
+class S3Error(Exception):
+    def __init__(self, code):
+        self.response = {"Error": {"Code": code}}
+
+
+class FakeS3:
+    def __init__(self):
+        self.objects = {}
+        self.reads = 0
+        self.fail_with = None
+
+    def put_object(self, Bucket, Key, Body, ContentType):
+        etag = str(len(self.objects)) + str(hash(Body))
+        self.objects[(Bucket, Key)] = (Body, etag)
+
+    def get_object(self, Bucket, Key, IfNoneMatch=None):
+        if self.fail_with:
+            raise S3Error(self.fail_with)
+        if (Bucket, Key) not in self.objects:
+            raise S3Error("NoSuchKey")
+        body, etag = self.objects[(Bucket, Key)]
+        if etag == IfNoneMatch:
+            raise S3Error("304")
+        self.reads += 1
+        return {"Body": io.BytesIO(body), "ETag": etag}
+
+
+@pytest.fixture
+def s3():
+    fake = FakeS3()
+    with patch("app.storage._s3_client", fake):
+        yield fake
+
+
+class Upstream:
+    """Stands in for requests.get in app.feeds."""
+
+    def __init__(self):
+        self.content = {ICAL_URL: ICAL.encode(),
+                        ARCHIVE_URL: json.dumps(
+                            {"events": [], "communities": []}).encode()}
+        self.down = set()
+
+    def get(self, url, timeout):
+        if url in self.down:
+            raise requests.ConnectionError("down")
+        response = requests.Response()
+        response.status_code = 200
+        response._content = self.content[url]
+        return response
+
+
+@pytest.fixture
+def upstream():
+    fake = Upstream()
+    with patch("app.feeds.requests.get", fake.get):
+        yield fake
+
+
+def do_sync(now=T0):
+    return feeds.sync_feeds(FEEDS_LOCATION, [ICAL_URL], [ARCHIVE_URL], now)
+
+
+def changed_at(url):
+    return storage.read_json(FEEDS_LOCATION)["feeds"][url]["changed_at"]
+
+
+# --- storage
+
+def test_s3_round_trip_and_missing_object(s3):
+    assert storage.read_json(CONNPASS_LOCATION) is None
+    storage.write_json(CONNPASS_LOCATION, {"a": "山梨"})
+    assert storage.read_json(CONNPASS_LOCATION) == {"a": "山梨"}
+
+
+def test_s3_failure_is_not_mistaken_for_a_missing_object(s3):
+    s3.fail_with = "AccessDenied"
+    with pytest.raises(S3Error):
+        storage.read_json(CONNPASS_LOCATION)
+
+
+def test_s3_snapshot_downloads_only_changes_and_survives_failures(s3):
+    storage.write_json(CONNPASS_LOCATION, {"generated_at": "1"})
+    snapshot = ConnpassSnapshot(CONNPASS_LOCATION)
+    snapshot.FILE_CHECK_SECONDS = 0
+    assert snapshot.version() == "1"
+    assert snapshot.version() == "1"
+    assert s3.reads == 1
+
+    storage.write_json(CONNPASS_LOCATION, {"generated_at": "2"})
+    assert snapshot.version() == "2"
+    s3.fail_with = "SlowDown"
+    assert snapshot.version() == "2"
+
+
+# --- feeds
+
+def test_feed_changed_at_moves_only_when_content_changes(s3, upstream):
+    do_sync()
+    do_sync(T0 + timedelta(hours=1))
+    assert changed_at(ICAL_URL) == T0.isoformat()
+
+    upstream.content[ICAL_URL] = ICAL.replace("Meetup", "New").encode()
+    do_sync(T0 + timedelta(hours=2))
+    assert changed_at(ICAL_URL) == (T0 + timedelta(hours=2)).isoformat()
+    assert changed_at(ARCHIVE_URL) == T0.isoformat()
+
+
+@pytest.mark.parametrize("body", [None, b"<html>error</html>", b""])
+@pytest.mark.parametrize("url", [ICAL_URL, ARCHIVE_URL])
+def test_bad_feed_keeps_previous_content(s3, upstream, url, body):
+    do_sync()
+    before = storage.read_json(FEEDS_LOCATION)["feeds"]
+    if body is None:
+        upstream.down.add(url)
+    else:
+        upstream.content[url] = body
+    results = do_sync(T0 + timedelta(hours=1))
+    assert {r["url"]: r["status"] for r in results}[url] == "error"
+    assert storage.read_json(FEEDS_LOCATION)["feeds"] == before
+
+
+def test_feeds_lambda_saves_good_feeds_and_reports_failure(s3, upstream):
+    upstream.down.add(ARCHIVE_URL)
+    with patch("app.service.feeds_snapshot_location", FEEDS_LOCATION), \
+            patch("app.service.get_ical_urls", return_value=[ICAL_URL]), \
+            patch("app.service.get_archive_urls", return_value=[ARCHIVE_URL]):
+        with pytest.raises(RuntimeError):
+            feeds.lambda_handler({}, None)
+    assert list(storage.read_json(FEEDS_LOCATION)["feeds"]) == [ICAL_URL]
+
+
+# --- API
+
+CONFIG = {**service.config, "recent_days": 90, "scope": {
+    "prefecture": ["山梨県"],
+    "icalendar": [{"key": "ical", "name": "Ical", "group_url": "https://x/",
+                   "ical_url": ICAL_URL}],
+    "archives": [{"url": ARCHIVE_URL}],
+}}
+
+
+def fresh_process():
+    """A new Lambda environment: nothing in memory yet."""
+    connpass_snapshot = ConnpassSnapshot(CONNPASS_LOCATION)
+    feeds_snapshot = feeds.FeedSnapshot(FEEDS_LOCATION)
+    connpass_snapshot.FILE_CHECK_SECONDS = 0
+    feeds_snapshot.FILE_CHECK_SECONDS = 0
+    return patch.multiple(
+        service, config=CONFIG, connpass_snapshot=connpass_snapshot,
+        feeds_snapshot=feeds_snapshot, feeds_snapshot_location=FEEDS_LOCATION,
+        cache=service.EventRequestCache(), events_refresh_token="secret",
+        _snapshot_cache=(None, service.EventRequestCache()))
+
+
+def save_connpass(*events, generated_at="1"):
+    storage.write_json(CONNPASS_LOCATION, {
+        "generated_at": generated_at,
+        "pools": {PREFECTURE_POOL: pool(*events)}, "groups": None})
+
+
+def uids(response):
+    assert response.status_code == 200, response.text
+    return [e["uid"] for e in response.json()]
+
+
+PATH = "/events/month/2026/12"
+
+
+def test_api_serves_snapshots_without_any_upstream(s3, upstream):
+    save_connpass(raw_event(1, "2026-12-05T19:00:00+09:00"))
+    do_sync()
+    with patch("requests.get", side_effect=AssertionError("upstream call")):
+        with fresh_process():
+            first = client.get(PATH)
+        with fresh_process():
+            second = client.get(PATH)
+    assert len(uids(first)) == 2 and "ical-1" in uids(first)
+    assert first.headers["last-modified"] == second.headers["last-modified"]
+    assert first.headers["last-modified"] == "Tue, 01 Dec 2026 00:00:00 GMT"
+
+
+def test_api_caches_until_the_snapshot_changes(s3, upstream):
+    save_connpass(raw_event(1, "2026-12-05T19:00:00+09:00"))
+    do_sync()
+    with fresh_process(), patch("app.service.request_events",
+                                wraps=service.request_events) as request:
+        client.get(PATH)
+        client.get(PATH)
+        assert request.call_count == 1  # and no background refresh
+        save_connpass(raw_event(1, "2026-12-05T19:00:00+09:00"),
+                      raw_event(2, "2026-12-06T19:00:00+09:00"),
+                      generated_at="2")
+        assert len(uids(client.get(PATH))) == 3
+
+
+def test_api_answers_503_before_the_first_sync(s3, upstream):
+    do_sync()
+    with fresh_process():
+        assert client.get(PATH).status_code == 503
+
+
+def test_snapshot_cache_is_bounded(s3, upstream):
+    save_connpass()
+    do_sync()
+    with fresh_process(), patch("app.service.SNAPSHOT_CACHE_MAX_ENTRIES", 3):
+        for i in range(10):
+            client.get(PATH, params={"keyword": str(i)})
+            assert len(service._snapshot_cache[1]) <= 3
+
+
+def test_archive_refresh_reaches_other_processes(s3, upstream):
+    save_connpass()
+    do_sync()
+    with fresh_process():
+        upstream.content[ARCHIVE_URL] = json.dumps({"events": [
+            {"uid": "old-1", "title": "t",
+             "event_url": "https://example.com/old",
+             "updated_at": "2026-12-03T11:00:00+09:00",
+             "open_status": "close",
+             "started_at": "2026-12-03T10:00:00+09:00",
+             "ended_at": "2026-12-03T11:00:00+09:00"}],
+            "communities": []}).encode()
+        response = client.post("/admin/archive/refresh",
+                               headers={"X-Refresh-Token": "secret"})
+        assert response.json() == {
+            "results": [{"url": ARCHIVE_URL, "status": "ok"}]}
+        assert "old-1" in uids(client.get(PATH))
+    with fresh_process():
+        assert "old-1" in uids(client.get(PATH))
+
+
+def test_today_is_the_japanese_date():
+    class LateUtc(datetime):
+        @classmethod
+        def now(cls, tz=None):  # already the 2nd in Japan
+            return datetime(2026, 12, 1, 16, 0, tzinfo=timezone.utc) \
+                .astimezone(tz)
+
+    with patch("app.routes.datetime", LateUtc), \
+            patch("app.service.get_events", return_value=([], None)) as get:
+        client.get("/events/day/today")
+    assert get.call_args[0][0]["ymd"] == ["20261202"]
+
+
+def test_large_responses_are_compressed():
+    response = client.get("/openapi.json", headers={"Accept-Encoding": "gzip"})
+    assert response.headers["content-encoding"] == "gzip"
+
+
+# --- MCP
+
+def mcp(method, params=None, headers=None):
+    return client.post("/mcp", json={"jsonrpc": "2.0", "id": 1,
+                                     "method": method, "params": params or {}},
+                       headers={"Accept": "application/json, text/event-stream",
+                                **(headers or {})})
+
+
+def test_mcp_works_without_a_session():
+    response = mcp("initialize", {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "t", "version": "1"}})
+    assert response.status_code == 200
+    assert "mcp-session-id" not in response.headers
+
+    # Including for clients still holding a session from another process.
+    for headers in ({}, {"Mcp-Session-Id": "0" * 32}):
+        response = mcp("tools/list", headers=headers)
+        assert len(response.json()["result"]["tools"]) == 12
+
+
+def test_mcp_tool_call(s3, upstream):
+    save_connpass(raw_event(1, "2026-12-05T19:00:00+09:00"))
+    do_sync()
+    with fresh_process():
+        result = mcp("tools/call", {
+            "name": "list_events_by_month",
+            "arguments": {"year": 2026, "month": 12}}).json()["result"]
+    assert result["isError"] is False
+    assert len(json.loads(result["content"][0]["text"])) == 2
+
+
+def test_mcp_has_no_stream_or_session_to_delete():
+    assert client.get("/mcp").status_code == 405
+    assert client.delete("/mcp").status_code == 405
+
+
+# --- connpass sync on Lambda
+
+def test_deadline_stops_the_cycle_and_keeps_progress(tmp_path):
+    clock = FakeClock()
+    state = sync.SyncState(str(tmp_path / "state.json"), 90, 13, clock=clock,
+                           sleep=clock.sleep)
+    connpass = FakeConnpass(state, [
+        raw_event(i, "2020-01-01T19:00:00+09:00") for i in range(1000)])
+    config = {"scope": {"connpass": [{"subdomain": "group-a"}]}}
+    path = str(tmp_path / "snap.json")
+    now = datetime.fromtimestamp(clock.t, timezone.utc)
+
+    # Room for the recent window, groups and two backfill pages.
+    state.deadline = clock.t + 3 * 13 + sync.DEADLINE_MARGIN_SECONDS + 1
+    result = sync.run_cycle(path, config, connpass, state, now)
+    assert result["stopped"] == "out of time"
+    assert clock.t + sync.DEADLINE_MARGIN_SECONDS <= state.deadline
+    saved = storage.read_json(path)
+    assert saved["backfill"]["start"] == 201
+    assert len(saved["pools"][QUERY["pool"]]["events"]) == 200
+
+    state.deadline = None
+    assert sync.run_cycle(path, config, connpass, state, now)["stopped"] is None
+    assert len(storage.read_json(path)["pools"][QUERY["pool"]]["events"]) == 1000
+
+
+def test_sync_lambda_skips_a_duplicate_invocation(s3):
+    context = SimpleNamespace(get_remaining_time_in_millis=lambda: 900_000)
+    with patch("app.service.connpass_snapshot_location", CONNPASS_LOCATION), \
+            patch("app.sync.run_cycle", return_value={}) as run_cycle:
+        sync.lambda_handler({}, context)
+        assert "skipped" in sync.lambda_handler({}, context)
+    assert run_cycle.call_count == 1
+    state = storage.read_json("s3://bucket/connpass-snapshot.state.json")
+    assert state["last_cycle_at"] > 0

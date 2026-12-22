@@ -51,13 +51,29 @@ jobs:
 
       - name: Deploy with SAM
         run: |
+          overrides=("ConnpassApiKey=${CONNPASS_API_KEY}" "SyncEnabled=${SYNC_ENABLED:-false}")
+          # Unset ones keep the defaults in template.yml.
+          [ -n "$EVENTS_REFRESH_TOKEN" ] && overrides+=("EventsRefreshToken=${EVENTS_REFRESH_TOKEN}")
+          [ -n "$EVENTS_REFRESH_MIN_INTERVAL_SECONDS" ] && overrides+=("EventsRefreshMinIntervalSeconds=${EVENTS_REFRESH_MIN_INTERVAL_SECONDS}")
+          [ -n "$SYNC_RESERVED_CONCURRENCY" ] && overrides+=("SyncReservedConcurrency=${SYNC_RESERVED_CONCURRENCY}")
+          if [ -n "$CUSTOM_DOMAIN_NAME" ]; then
+            overrides+=("CustomDomainName=${CUSTOM_DOMAIN_NAME}" "CertificateArn=${CERTIFICATE_ARN}")
+          fi
+
           sam deploy --stack-name eventapi-stack \
             --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
             --resolve-s3 \
             --force-upload \
             --no-confirm-changeset --no-fail-on-empty-changeset \
-            --parameter-overrides ConnpassApiKey=${{ secrets.CONNPASS_API_KEY }}
+            --parameter-overrides "${overrides[@]}"
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_REGION: ap-northeast-1
+          CONNPASS_API_KEY: ${{ secrets.CONNPASS_API_KEY }}
+          EVENTS_REFRESH_TOKEN: ${{ secrets.EVENTS_REFRESH_TOKEN }}
+          EVENTS_REFRESH_MIN_INTERVAL_SECONDS: ${{ secrets.EVENTS_REFRESH_MIN_INTERVAL_SECONDS }}
+          SYNC_ENABLED: ${{ vars.AWS_SYNC_ENABLED }}
+          SYNC_RESERVED_CONCURRENCY: ${{ vars.AWS_SYNC_RESERVED_CONCURRENCY }}
+          CUSTOM_DOMAIN_NAME: ${{ vars.AWS_CUSTOM_DOMAIN_NAME }}
+          CERTIFICATE_ARN: ${{ vars.AWS_CERTIFICATE_ARN }}

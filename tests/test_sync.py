@@ -244,6 +244,6 @@ def test_main_requires_local_snapshot_path():
 
 def test_written_files_are_json(tmp_path):
     path = str(tmp_path / "out.json")
-    sync.write_json_atomic(path, {"a": "山梨"})
+    sync.write_json(path, {"a": "山梨"})
     with open(path, encoding="utf-8") as f:
         assert json.load(f) == {"a": "山梨"}
