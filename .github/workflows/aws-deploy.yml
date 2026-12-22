@@ -14,23 +14,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  # Skips the job below, instead of failing it, where the secrets are not
+  # registered, such as in a fork.
+  check:
     runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.secrets.outputs.ready }}
 
     steps:
       - name: Check required secrets
+        id: secrets
         run: |
           missing=""
-          [ -z "${{ secrets.CONNPASS_API_KEY }}" ] && missing="${missing} CONNPASS_API_KEY"
-          [ -z "${{ secrets.AWS_ACCESS_KEY_ID }}" ] && missing="${missing} AWS_ACCESS_KEY_ID"
-          [ -z "${{ secrets.AWS_SECRET_ACCESS_KEY }}" ] && missing="${missing} AWS_SECRET_ACCESS_KEY"
+          for name in CONNPASS_API_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            [ -n "${!name}" ] || missing="${missing} ${name}"
+          done
 
           if [ -n "$missing" ]; then
-            echo "Missing required secrets:${missing}"
-            echo "Skipping."
-            exit 0
+            echo "::warning::Skipped. Missing required secrets:${missing}"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
+        env:
+          CONNPASS_API_KEY: ${{ secrets.CONNPASS_API_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
 
+  deploy:
+    needs: check
+    if: needs.check.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
       - name: Checkout code
         uses: actions/checkout@v7
 

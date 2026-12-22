@@ -24,7 +24,7 @@ Parameters:
     AllowedValues: ["true", "false"]
     Description: >
       Whether the connpass sync runs on schedule. Never enable it while
-      another sync (such as the VPS) uses the same API key: together they
+      another sync (such as one on a server) uses the same API key: together they
       would exceed connpass's 100 requests per day.
   SyncSchedule:
     Type: String
@@ -46,7 +46,8 @@ Parameters:
     Default: 4
     MinValue: 1
     Description: >
-      API environments kept ready; the Hub sends up to 4 requests at once.
+      API environments kept ready; enough for a page that sends 4 requests at
+      once.
       Each run briefly uses this many concurrent executions plus one, so
       lower it on accounts with a small concurrency quota.
   LogRetentionDays:

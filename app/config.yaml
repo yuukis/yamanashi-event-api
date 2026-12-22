@@ -1,9 +1,13 @@
+# Settings of the Yamanashi Tech Events API; see docs/config.md.
+# To use the API for another region, see docs/customize.ja.md.
+
 metadata:
   title: 'Yamanashi Tech Events API'
   description: 'This is an API for Tech events in Yamanashi prefecture.'
   version: '1.9.0'
 
 api_client:
+  # Sent to connpass. Change this in a fork, so that it identifies you.
   user_agent: 'YamanashiTechEventAPI/{version} (+https://github.com/yuukis/yamanashi-event-api)'
 
 recent_days: 120
@@ -17,9 +21,11 @@ connpass_sync:
   full_resync_days: 30
 
 scope:
+  # Events of any connpass group whose address contains one of these.
   prefecture:
     - '山梨県'
 
+  # All events of these connpass groups, wherever they take place.
   connpass:
     - subdomain: 'jagyamanashi' # 日本Androidの会 山梨支部
     - subdomain: 'coderdojokofu' # 子ども向けプログラミングクラブ コーダー道場甲府
@@ -46,6 +52,7 @@ scope:
       key: 'soracomug-yamanashi'
       name: 'SORACOM UG 山梨'
 
+  # Communities outside connpass. Optional.
   icalendar:
     - key: 'yamanashi-wordpress-meetup'
       name: 'Yamanashi WordPress Meetup'
@@ -53,6 +60,7 @@ scope:
       group_url: https://www.meetup.com/ja-JP/yamanashi-wordpress-meetup/
       ical_url: https://www.meetup.com/ja-JP/Yamanashi-WordPress-Meetup/events/ical/
 
+  # Past events published as JSON (docs/archive-index.md). Optional.
   archives:
     - url:
         - https://yuukis.github.io/yamanashi-event-archive/index.json

@@ -4,10 +4,17 @@ Archive indexes provide historical event data from a repository or static site
 outside this API project. The API reads the generated JSON index and merges its
 events with connpass and iCalendar events.
 
-Archive index JSON files are loaded on application startup and kept in memory
-without expiration while the application process is running. If startup preload
-fails, the application keeps running and retries the archive fetch when an
-archive-backed endpoint is requested.
+When the archives are fetched depends on `FEEDS_SNAPSHOT` (see
+[Feed Snapshot](../README.md#feed-snapshot)):
+
+- **Set** (Docker Compose and Lambda): a separate job fetches them every hour
+  and keeps the previous content if that fails.
+- **Not set**: the API loads them on startup and keeps them in memory without
+  expiration. If that fails, it keeps running and retries when an
+  archive-backed endpoint is requested.
+
+`POST /admin/archive/refresh` with the header `X-Refresh-Token` (the value of
+`EVENTS_REFRESH_TOKEN`) fetches them right away in both cases.
 
 ## Configuration
 

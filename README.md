@@ -7,8 +7,10 @@
 <!-- ABOUT THE PROJECT -->
 ## About The Project
 
-This is a simple API for Yamanashi Tech Events.
-It retrieves event data from [Connpass](https://conpass.com) via API.
+This is an API for tech events in Yamanashi prefecture, Japan. It collects
+events of local communities from [connpass](https://connpass.com), iCalendar
+feeds and an archive of past events, and serves them as JSON and over
+[MCP](#mcp-server).
 
 This API is available at the following URL.
 
@@ -25,7 +27,7 @@ https://api.event.yamanashi.dev
 
 1. Clone the repo
    ```sh
-   git clone https://github.com/yuukis/yamanashi-events-api.git
+   git clone https://github.com/yuukis/yamanashi-event-api.git
     ```
 2. Install Python packages
     ```sh
@@ -43,13 +45,17 @@ https://api.event.yamanashi.dev
     ```
 5. Access to http://localhost:8000
 
+With `CONNPASS_SNAPSHOT` empty, as in `.env.example`, every request that is not
+cached queries connpass directly, without regard to its limits (1 request per
+12 seconds and 100 per day). Prefer Docker Compose below, which keeps to them.
+
 ### Docker Compose Installation
 
 If you have Docker and Docker Compose installed, you can use the following steps to get the project running:
 
 1. Clone the repo
     ```sh
-    git clone https://github.com/yuukis/yamanashi-events-api.git
+    git clone https://github.com/yuukis/yamanashi-event-api.git
     ```
 
 2. Create `.env` and the data directory, which the containers (UID 10001) must be able to write
@@ -67,7 +73,8 @@ If you have Docker and Docker Compose installed, you can use the following steps
 
 4. Access to http://localhost:8000
 
-For production, see [本番環境の構築と移行](docs/deployment.ja.md).
+For production, see [本番環境の構築と移行](docs/deployment.ja.md) (Docker on a
+server) or [AWS での運用](docs/aws.ja.md) (Lambda).
 
 <!-- USAGE EXAMPLES -->
 ## Usage
@@ -207,6 +214,13 @@ commands; to upgrade one package, add `--upgrade-package <name>`.
 Dependabot (`.github/dependabot.yml`) also opens these upgrades as pull
 requests: a weekly PR grouping all minor and patch updates, a separate PR
 for each major update, and a monthly PR for GitHub Actions.
+
+## Using It for Other Regions
+
+The API is built for Yamanashi, but the region and communities it covers are
+defined in `app/config.yaml`. You are welcome to fork this repository and run
+it for your own region, without changing any code. See
+[ほかの地域で使う](docs/customize.ja.md) for what to change.
 
 <!-- LICENSE -->
 ## License

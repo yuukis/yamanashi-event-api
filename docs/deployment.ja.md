@@ -2,6 +2,8 @@
 
 Ubuntu のサーバーに Docker と Nginx で構築する手順です。`api.example.com` は実際のドメインに置き換えてください。コマンドは sudo を使える管理用ユーザーで実行します。
 
+ほかの地域向けに fork して使う場合は、先に [ほかの地域で使う](customize.ja.md) で設定を変更し、以下のリポジトリの URL と配置先（`/opt/yamanashi-event-api`）を読み替えてください。
+
 ## 構成
 
 | サービス | 役割 |
@@ -18,7 +20,14 @@ Ubuntu のサーバーに Docker と Nginx で構築する手順です。`api.ex
 
 ## 新しいサーバーに構築する
 
-Docker、Nginx、certbot、ファイアウォールは設定済みとします。
+Docker、Nginx、certbot がなければ、先にインストールします。
+
+```bash
+sudo apt update
+sudo apt install docker.io docker-compose-v2 nginx certbot python3-certbot-nginx
+```
+
+ファイアウォールは、SSH、HTTP、HTTPS だけを許可してください。
 
 ### 1. アプリの配置
 
@@ -58,7 +67,7 @@ API は読み取り専用なので、旧サーバーの `web` を動かしたま
 
 `BIND_ADDRESS` は変更しないでください。アプリは接続元が Nginx だけである前提で、転送ヘッダーを信頼します。
 
-**移行が終わるまで、旧サーバーでは `git pull` をしないでください。** `data/` の所有者や待ち受けアドレスなど、構成が変わっています。
+旧サーバーで古い版（1.9.0 以前）を動かしている場合は、移行が終わるまで `git pull` をしないでください。`data/` の所有者や待ち受けアドレスなど、構成が変わっています。
 
 1. 新しいサーバーで、上の「新しいサーバーに構築する」を済ませる（アプリはまだ起動しない）
 2. DNS を切り替える前に、TXT レコードで証明書を取得する。表示された値を DNS に登録し、反映を確認してから Enter を押す
