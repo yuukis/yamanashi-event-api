@@ -110,8 +110,9 @@ Resources:
     Properties:
       FunctionName: eventapi-lambda
       Handler: app.main.lambda_handler
-      # CPU scales with memory (1 vCPU at 1769 MB).
-      MemorySize: 1024
+      # CPU scales with memory; 1769 MB is one full vCPU. The app is
+      # single-threaded, so this shortens cold starts and more wouldn't.
+      MemorySize: 1769
       # HTTP APIs give up after 30 seconds.
       Timeout: 29
       Environment:
@@ -187,6 +188,34 @@ Resources:
           Properties:
             ScheduleExpression: "rate(1 hour)"
 
+  # Keeps API environments ready; see app/warm.py.
+  WarmFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: eventapi-warm
+      Handler: app.warm.lambda_handler
+      MemorySize: 256
+      Timeout: 60
+      Environment:
+        Variables:
+          API_FUNCTION_NAME: !Ref FastApiFunction
+          # The Hub sends up to 4 requests at once.
+          WARM_COUNT: "4"
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref FastApiFunction
+      LoggingConfig:
+        LogGroup: !Ref WarmLogGroup
+      EventInvokeConfig:
+        MaximumRetryAttempts: 0
+      Events:
+        Schedule:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: "rate(5 minutes)"
+            RetryPolicy:
+              MaximumRetryAttempts: 0
+
   # Not named /aws/lambda/...: Lambda has already created that group for the
   # existing function, and CloudFormation can't create it again.
   ApiLogGroup:
@@ -205,6 +234,12 @@ Resources:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: /eventapi/feeds
+      RetentionInDays: !Ref LogRetentionDays
+
+  WarmLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /eventapi/warm
       RetentionInDays: !Ref LogRetentionDays
 
   ApiDomain:
