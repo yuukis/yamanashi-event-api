@@ -41,6 +41,14 @@ Parameters:
       "1" stops two sync runs overlapping (they would jointly exceed
       connpass's rate limit). Use "none" on accounts whose concurrency quota
       is too low to reserve any (new accounts often start at 10).
+  WarmCount:
+    Type: Number
+    Default: 4
+    MinValue: 1
+    Description: >
+      API environments kept ready; the Hub sends up to 4 requests at once.
+      Each run briefly uses this many concurrent executions plus one, so
+      lower it on accounts with a small concurrency quota.
   LogRetentionDays:
     Type: Number
     Default: 14
@@ -110,8 +118,9 @@ Resources:
     Properties:
       FunctionName: eventapi-lambda
       Handler: app.main.lambda_handler
-      # CPU scales with memory (1 vCPU at 1769 MB).
-      MemorySize: 1024
+      # CPU scales with memory; 1769 MB is one full vCPU. The app is
+      # single-threaded, so this shortens cold starts and more wouldn't.
+      MemorySize: 1769
       # HTTP APIs give up after 30 seconds.
       Timeout: 29
       Environment:
@@ -187,6 +196,34 @@ Resources:
           Properties:
             ScheduleExpression: "rate(1 hour)"
 
+  # Keeps API environments ready; see app/warm.py.
+  WarmFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: eventapi-warm
+      Handler: app.warm.lambda_handler
+      # Enough CPU to send all invocations at nearly the same time.
+      MemorySize: 1024
+      Timeout: 60
+      Environment:
+        Variables:
+          API_FUNCTION_NAME: !Ref FastApiFunction
+          WARM_COUNT: !Ref WarmCount
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref FastApiFunction
+      LoggingConfig:
+        LogGroup: !Ref WarmLogGroup
+      EventInvokeConfig:
+        MaximumRetryAttempts: 0
+      Events:
+        Schedule:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: "rate(5 minutes)"
+            RetryPolicy:
+              MaximumRetryAttempts: 0
+
   # Not named /aws/lambda/...: Lambda has already created that group for the
   # existing function, and CloudFormation can't create it again.
   ApiLogGroup:
@@ -205,6 +242,12 @@ Resources:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: /eventapi/feeds
+      RetentionInDays: !Ref LogRetentionDays
+
+  WarmLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /eventapi/warm
       RetentionInDays: !Ref LogRetentionDays
 
   ApiDomain:

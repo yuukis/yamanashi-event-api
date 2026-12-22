@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from mangum import Mangum
 from .service import config, preload_archive_indexes
+from .warm import is_warm_event, warm_up
 
 
 @asynccontextmanager
@@ -38,4 +39,10 @@ app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 # imports `app` back from this module.
 from . import routes  # noqa: E402
 
-lambda_handler = Mangum(app)
+http_handler = Mangum(app)
+
+
+def lambda_handler(event, context):
+    if is_warm_event(event):
+        return warm_up(http_handler, event, context)
+    return http_handler(event, context)

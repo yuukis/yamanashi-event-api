@@ -8,6 +8,7 @@ VPS で動かす場合、このページの設定は不要です。`FEEDS_SNAPSH
 |---|---|---|
 | `eventapi-sync` | connpass から取得し、S3 に保存 | 2 時間ごと（初期状態は**無効**） |
 | `eventapi-feeds` | iCalendar とアーカイブを取得し、S3 に保存 | 1 時間ごと |
+| `eventapi-warm` | API の実行環境を 4 つ待機させる（起動直後の待ちを減らすため） | 5 分ごと |
 | `eventapi-lambda` | S3 を読んで応答（外部には接続しない） | API Gateway（HTTP API）から |
 
 - 取得に失敗した場合は、前回のデータを残します。`Last-Modified` は、内容が変わったときだけ更新します
@@ -27,6 +28,7 @@ VPS で動かす場合、このページの設定は不要です。`FEEDS_SNAPSH
 | Secret | `EVENTS_REFRESH_TOKEN` | 管理用の更新 API を使う場合 |
 | Variable | `AWS_SYNC_ENABLED` | `true` で `sync` の定期実行を有効化 |
 | Variable | `AWS_SYNC_RESERVED_CONCURRENCY` | 同時実行数の予約でデプロイに失敗する場合は `none` |
+| Variable | `AWS_WARM_COUNT` | 待機させる API の実行環境の数（既定は 4）。同時実行数の枠が小さい場合は減らす |
 | Variable | `AWS_CUSTOM_DOMAIN_NAME` / `AWS_CERTIFICATE_ARN` | 独自ドメインを使う場合。証明書は ACM の東京リージョンで発行 |
 
 ## VPS からの切り替え
@@ -54,5 +56,6 @@ VPS で動かす場合、このページの設定は不要です。`FEEDS_SNAPSH
 
 ## 制約
 
+- 5 件以上のアクセスが重なったときや、AWS が実行環境を入れ替えたときは、起動待ちで応答が数秒遅れることがあります。待機用のアクセス中（5 分ごとに約 1.5 秒）も同様です
 - 圧縮前の応答が 6MB を超えると、gzip に対応していないクライアントではエラーになります。2026 年 12 月時点の最大は、全期間を指定した場合の約 4MB です
 - 失敗しても通知は届きません。`/eventapi/` で始まるロググループと、各関数の `Errors` を確認してください

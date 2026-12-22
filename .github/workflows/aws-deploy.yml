@@ -61,6 +61,7 @@ jobs:
             "EventsRefreshMinIntervalSeconds=\"${EVENTS_REFRESH_MIN_INTERVAL_SECONDS:-60}\""
             "SyncEnabled=\"${SYNC_ENABLED:-false}\""
             "SyncReservedConcurrency=\"${SYNC_RESERVED_CONCURRENCY:-1}\""
+            "WarmCount=\"${WARM_COUNT:-4}\""
             "CustomDomainName=\"${CUSTOM_DOMAIN_NAME}\""
             "CertificateArn=\"${CERTIFICATE_ARN}\""
           )
@@ -80,5 +81,6 @@ jobs:
           EVENTS_REFRESH_MIN_INTERVAL_SECONDS: ${{ secrets.EVENTS_REFRESH_MIN_INTERVAL_SECONDS }}
           SYNC_ENABLED: ${{ vars.AWS_SYNC_ENABLED }}
           SYNC_RESERVED_CONCURRENCY: ${{ vars.AWS_SYNC_RESERVED_CONCURRENCY }}
+          WARM_COUNT: ${{ vars.AWS_WARM_COUNT }}
           CUSTOM_DOMAIN_NAME: ${{ vars.AWS_CUSTOM_DOMAIN_NAME }}
           CERTIFICATE_ARN: ${{ vars.AWS_CERTIFICATE_ARN }}
