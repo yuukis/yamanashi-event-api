@@ -352,7 +352,7 @@ def run_cycle(path, config, client, state: SyncState, now=None) -> dict:
     months = recent_months(now, settings["recent_months_before"],
                            settings["recent_months_after"])
     result = {"recent": {}, "groups": None, "backfill_requests": 0,
-              "stopped": None}
+              "stopped": None, "failed": []}
 
     def save():
         save_snapshot(path, snapshot, now)
@@ -371,12 +371,14 @@ def run_cycle(path, config, client, state: SyncState, now=None) -> dict:
             result["stopped"] = "out of time"
             return False
         except ConnpassException as e:
+            result["failed"].append(name)
             print({"message": "connpass sync step failed", "step": name,
                    "status_code": e.status_code, "detail": e.message})
             if e.status_code == 429:
                 result["stopped"] = "rate limited by connpass (429)"
                 return False
         except requests.RequestException as e:
+            result["failed"].append(name)
             print({"message": "connpass sync step failed", "step": name,
                    "detail": str(e)})
         return True
@@ -439,6 +441,10 @@ def lambda_handler(event, context):
         result = run_cycle(path, config, client, state)
     result["requests_used_today"] = state.requests_used()
     print({"message": "connpass sync cycle finished", **result})
+    if result.get("failed"):
+        # Whatever was fetched is saved; failing makes the outage visible in
+        # the function's Errors metric.
+        raise RuntimeError(f"Failed steps: {', '.join(result['failed'])}")
     return result
 
 

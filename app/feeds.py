@@ -10,8 +10,12 @@ is set, this job fetches them instead and the API only reads the snapshot.
 import sys
 from datetime import datetime, timezone
 import requests
+from pydantic import TypeAdapter
+from .models import Event, Group
 from .storage import SnapshotFile, parse_timestamp, read_json, write_json, is_url
 from .providers.archive import ARCHIVE_REQUEST_TIMEOUT
+from .providers.archive import ArchiveException, ArchiveIndexRequest
+from .providers.icalendar import IcalEventRequest, IcalException
 
 ICAL_REQUEST_TIMEOUT = 10
 
@@ -49,12 +53,35 @@ class FeedCache:
         self.fallback.set(*args, **kwargs)
 
 
+class CandidateFeed:
+    """Just enough of a FeedSnapshot to read one feed before saving it."""
+
+    def __init__(self, content):
+        self.content = content
+
+    def feed(self, url: str):
+        return {"content": self.content, "changed_at": None}
+
+
+def check_items(model, items):
+    """Applies the validation FastAPI does when serving the items."""
+    TypeAdapter(list[model]).validate_python(model.to_json(items))
+
+
+# Content the API can't serve must not replace good data, so each fetch
+# reads it the way the API will. Both raise ValueError for bad content
+# (pydantic's ValidationError is one too).
+
 def fetch_ical(url: str) -> str:
-    from icalendar import Calendar
     response = requests.get(url, timeout=ICAL_REQUEST_TIMEOUT)
     response.raise_for_status()
     content = response.content.decode("utf-8")
-    Calendar.from_ical(content)  # an error page must not replace good data
+    try:
+        check_items(Event, IcalEventRequest(
+            url, key="", cache=FeedCache(CandidateFeed(content), None)
+        ).get_events())
+    except IcalException as e:
+        raise ValueError(f"Unusable calendar: {e.message}")
     return content
 
 
@@ -65,6 +92,13 @@ def fetch_archive(url: str) -> dict:
     if not isinstance(content, dict) or \
             not isinstance(content.get("events"), list):
         raise ValueError("Not an archive index")
+    reader = ArchiveIndexRequest(
+        url, cache=FeedCache(CandidateFeed(content), None))
+    try:
+        check_items(Event, reader.get_events())
+        check_items(Group, reader.get_groups())
+    except ArchiveException as e:
+        raise ValueError(f"Unusable archive index: {e.message}")
     return content
 
 

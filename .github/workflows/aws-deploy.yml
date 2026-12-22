@@ -51,14 +51,19 @@ jobs:
 
       - name: Deploy with SAM
         run: |
-          overrides=("ConnpassApiKey=${CONNPASS_API_KEY}" "SyncEnabled=${SYNC_ENABLED:-false}")
-          # Unset ones keep the defaults in template.yml.
-          [ -n "$EVENTS_REFRESH_TOKEN" ] && overrides+=("EventsRefreshToken=${EVENTS_REFRESH_TOKEN}")
-          [ -n "$EVENTS_REFRESH_MIN_INTERVAL_SECONDS" ] && overrides+=("EventsRefreshMinIntervalSeconds=${EVENTS_REFRESH_MIN_INTERVAL_SECONDS}")
-          [ -n "$SYNC_RESERVED_CONCURRENCY" ] && overrides+=("SyncReservedConcurrency=${SYNC_RESERVED_CONCURRENCY}")
-          if [ -n "$CUSTOM_DOMAIN_NAME" ]; then
-            overrides+=("CustomDomainName=${CUSTOM_DOMAIN_NAME}" "CertificateArn=${CERTIFICATE_ARN}")
-          fi
+          # Pass every parameter, also when it is empty: CloudFormation keeps
+          # the previous value of one that is left out, so deleting a secret
+          # or variable would otherwise have no effect. The inner quotes are
+          # needed because SAM CLI rejects an empty value without them.
+          overrides=(
+            "ConnpassApiKey=\"${CONNPASS_API_KEY}\""
+            "EventsRefreshToken=\"${EVENTS_REFRESH_TOKEN}\""
+            "EventsRefreshMinIntervalSeconds=\"${EVENTS_REFRESH_MIN_INTERVAL_SECONDS:-60}\""
+            "SyncEnabled=\"${SYNC_ENABLED:-false}\""
+            "SyncReservedConcurrency=\"${SYNC_RESERVED_CONCURRENCY:-1}\""
+            "CustomDomainName=\"${CUSTOM_DOMAIN_NAME}\""
+            "CertificateArn=\"${CERTIFICATE_ARN}\""
+          )
 
           sam deploy --stack-name eventapi-stack \
             --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \

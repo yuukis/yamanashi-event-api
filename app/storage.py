@@ -104,6 +104,7 @@ class SnapshotFile:
         self._data = None
         self._mtime = None
         self._etag = None
+        self._revision = 0
         self._checked_at = 0.0
         self._lock = threading.Lock()
 
@@ -132,9 +133,10 @@ class SnapshotFile:
             self._checked_at = float("-inf")
 
     def version(self):
-        """Changes whenever the writer saved the document again."""
-        data = self.load()
-        return None if data is None else data.get("generated_at")
+        """Changes whenever a newer document was loaded; None before the
+        first one. Not based on generated_at: the connpass sync saves many
+        times per cycle under the same timestamp."""
+        return None if self.load() is None else self._revision
 
     def __reload(self):
         if self.is_url():
@@ -143,6 +145,7 @@ class SnapshotFile:
             if response.status_code != 200:
                 raise RuntimeError(f"HTTP status {response.status_code}")
             self._data = response.json()
+            self._revision += 1
             return
 
         if is_s3(self.location):
@@ -158,6 +161,7 @@ class SnapshotFile:
                 raise
             self._data = json.loads(response["Body"].read())
             self._etag = response["ETag"]
+            self._revision += 1
             return
 
         mtime = os.stat(self.location).st_mtime
@@ -166,3 +170,4 @@ class SnapshotFile:
         with open(self.location, "r", encoding="utf-8") as f:
             self._data = json.load(f)
         self._mtime = mtime
+        self._revision += 1

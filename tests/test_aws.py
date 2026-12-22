@@ -9,6 +9,7 @@ import requests
 from fastapi.testclient import TestClient
 from app import feeds, service, storage, sync
 from app.main import app
+from app.providers.connpass import ConnpassException
 from app.providers.connpass_snapshot import ConnpassSnapshot, PREFECTURE_POOL
 from tests.test_connpass_snapshot import pool, raw_event
 from tests.test_sync import FakeClock, FakeConnpass, QUERY
@@ -112,14 +113,16 @@ def test_s3_snapshot_downloads_only_changes_and_survives_failures(s3):
     storage.write_json(CONNPASS_LOCATION, {"generated_at": "1"})
     snapshot = ConnpassSnapshot(CONNPASS_LOCATION)
     snapshot.FILE_CHECK_SECONDS = 0
-    assert snapshot.version() == "1"
-    assert snapshot.version() == "1"
+    first = snapshot.version()
+    assert snapshot.version() == first is not None
     assert s3.reads == 1
 
     storage.write_json(CONNPASS_LOCATION, {"generated_at": "2"})
-    assert snapshot.version() == "2"
+    second = snapshot.version()
+    assert second != first
     s3.fail_with = "SlowDown"
-    assert snapshot.version() == "2"
+    assert snapshot.version() == second
+    assert snapshot.data() == {"generated_at": "2"}
 
 
 # --- feeds
@@ -147,6 +150,35 @@ def test_bad_feed_keeps_previous_content(s3, upstream, url, body):
     results = do_sync(T0 + timedelta(hours=1))
     assert {r["url"]: r["status"] for r in results}[url] == "error"
     assert storage.read_json(FEEDS_LOCATION)["feeds"] == before
+
+
+def archive(**overrides):
+    event = {"uid": "a", "title": "t", "event_url": "https://example.com/",
+             "started_at": "2026-12-03T10:00:00+09:00",
+             "ended_at": "2026-12-03T11:00:00+09:00",
+             "updated_at": "2026-12-03T11:00:00+09:00", "open_status": "close"}
+    data = {"events": [{**event, **overrides.pop("event", {})}],
+            "communities": [], **overrides}
+    return json.dumps(data).encode()
+
+
+@pytest.mark.parametrize("url,body", [
+    (ICAL_URL, ICAL.replace("DTSTART:20261210T100000Z",
+                            "DTSTART;VALUE=DATE:20261210").encode()),
+    (ICAL_URL, ICAL.replace("LAST-MODIFIED:20261101T000000Z\r\n", "").encode()),
+    (ARCHIVE_URL, archive(communities=None)),
+    (ARCHIVE_URL, archive(event={"title": None})),
+])
+def test_feed_the_api_cannot_serve_is_rejected(s3, upstream, url, body):
+    save_connpass()
+    upstream.content[ARCHIVE_URL] = archive()
+    assert {r["status"] for r in do_sync()} == {"ok"}
+    upstream.content[url] = body
+    results = do_sync(T0 + timedelta(hours=1))
+    assert {r["url"]: r["status"] for r in results}[url] == "error"
+    with fresh_process():
+        assert len(uids(client.get(PATH))) == 2
+        assert client.get("/groups").status_code == 200
 
 
 def test_feeds_lambda_saves_good_feeds_and_reports_failure(s3, upstream):
@@ -182,9 +214,9 @@ def fresh_process():
         _snapshot_cache=(None, service.EventRequestCache()))
 
 
-def save_connpass(*events, generated_at="1"):
+def save_connpass(*events):
     storage.write_json(CONNPASS_LOCATION, {
-        "generated_at": generated_at,
+        "generated_at": "1",
         "pools": {PREFECTURE_POOL: pool(*events)}, "groups": None})
 
 
@@ -217,9 +249,9 @@ def test_api_caches_until_the_snapshot_changes(s3, upstream):
         client.get(PATH)
         client.get(PATH)
         assert request.call_count == 1  # and no background refresh
+        # Same generated_at: the sync saves several times in one cycle.
         save_connpass(raw_event(1, "2026-12-05T19:00:00+09:00"),
-                      raw_event(2, "2026-12-06T19:00:00+09:00"),
-                      generated_at="2")
+                      raw_event(2, "2026-12-06T19:00:00+09:00"))
         assert len(uids(client.get(PATH))) == 3
 
 
@@ -350,3 +382,12 @@ def test_sync_lambda_skips_a_duplicate_invocation(s3):
     assert run_cycle.call_count == 1
     state = storage.read_json("s3://bucket/connpass-snapshot.state.json")
     assert state["last_cycle_at"] > 0
+
+
+def test_sync_lambda_reports_failed_steps(s3):
+    context = SimpleNamespace(get_remaining_time_in_millis=lambda: 900_000)
+    error = ConnpassException(401, "Unauthorized")
+    with patch("app.service.connpass_snapshot_location", CONNPASS_LOCATION), \
+            patch("app.sync.ConnpassClient.get", side_effect=error):
+        with pytest.raises(RuntimeError, match="recent:prefecture"):
+            sync.lambda_handler({}, context)
