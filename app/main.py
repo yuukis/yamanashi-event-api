@@ -2,6 +2,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from mangum import Mangum
 from .service import config, preload_archive_indexes
 
@@ -27,6 +28,10 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["X-Total-Count", "X-Page", "X-Per-Page", "X-Total-Pages"],
 )
+
+# Event lists run to megabytes of repetitive JSON, and API Gateway doesn't
+# compress responses. Level 5 is much faster than 9 for a similar size.
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 
 # Imported for its side effect: registers all routes and mounts MCP onto
 # `app`. Must come after `app` is constructed above, since routes.py

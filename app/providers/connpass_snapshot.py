@@ -1,12 +1,6 @@
-import json
-import os
-import threading
-import time
-import requests
 from datetime import datetime, timezone
+from ..storage import SnapshotFile, parse_timestamp
 from .connpass import ConnpassException, convert_events, convert_groups
-
-SNAPSHOT_REQUEST_TIMEOUT = 10
 
 PREFECTURE_POOL = "prefecture"
 
@@ -20,63 +14,21 @@ def subdomain_pool_name(subdomains, keywords=None) -> str:
     return name
 
 
-class ConnpassSnapshot:
+class ConnpassSnapshot(SnapshotFile):
     """Read side of the connpass snapshot written by app/sync.py.
 
     The API never calls connpass itself in snapshot mode (connpass now
     allows only 1 request / 12s and 100 / day), so everything it serves
-    from connpass comes from this file. `location` is a local path or an
-    http(s) URL; the parsed content is kept in memory and reloaded when
-    the file changes (or, for a URL, every URL_RELOAD_SECONDS)."""
+    from connpass comes from this file."""
 
-    FILE_CHECK_SECONDS = 30
-    URL_RELOAD_SECONDS = 300
-
-    def __init__(self, location: str):
-        self.location = location
-        self._data = None
-        self._mtime = None
-        self._checked_at = 0.0
-        self._lock = threading.Lock()
-
-    def is_url(self) -> bool:
-        return self.location.startswith(("http://", "https://"))
+    name = "connpass snapshot"
 
     def data(self) -> dict:
-        with self._lock:
-            interval = (self.URL_RELOAD_SECONDS if self.is_url()
-                        else self.FILE_CHECK_SECONDS)
-            now = time.monotonic()
-            if self._data is None or now - self._checked_at >= interval:
-                self._checked_at = now
-                try:
-                    self.__reload()
-                except Exception as e:
-                    # Keep serving the last good snapshot; only fail when
-                    # there has never been one.
-                    print({"message": "Failed to load connpass snapshot",
-                           "location": self.location, "detail": str(e)})
-            if self._data is None:
-                raise ConnpassException(
-                    503, "connpass snapshot is not available yet")
-            return self._data
-
-    def __reload(self):
-        if self.is_url():
-            response = requests.get(self.location,
-                                    timeout=SNAPSHOT_REQUEST_TIMEOUT)
-            if response.status_code != 200:
-                raise ConnpassException(response.status_code,
-                                        "Failed to fetch connpass snapshot")
-            self._data = response.json()
-            return
-
-        mtime = os.stat(self.location).st_mtime
-        if self._data is not None and mtime == self._mtime:
-            return
-        with open(self.location, "r", encoding="utf-8") as f:
-            self._data = json.load(f)
-        self._mtime = mtime
+        data = self.load()
+        if data is None:
+            raise ConnpassException(
+                503, "connpass snapshot is not available yet")
+        return data
 
     def pool(self, name: str):
         """Returns (raw connpass events, changed_at) for one pool."""
@@ -96,12 +48,6 @@ class ConnpassSnapshot:
         """Returns (raw connpass groups, changed_at)."""
         groups = self.data().get("groups") or {}
         return groups.get("items", []), parse_timestamp(groups.get("changed_at"))
-
-
-def parse_timestamp(value):
-    if value is None:
-        return None
-    return datetime.fromisoformat(value).astimezone(timezone.utc)
 
 
 class ConnpassSnapshotEventRequest:

@@ -10,10 +10,11 @@ Everything goes into the snapshot file that ConnpassSnapshot reads.
 
     python -m app.sync          # run one cycle
     python -m app.sync --loop   # keep running, one cycle per interval
+
+On Lambda, lambda_handler runs one cycle per scheduled invocation.
 """
 import argparse
 import fcntl
-import json
 import os
 import re
 import sys
@@ -22,6 +23,7 @@ import requests
 from datetime import datetime, timedelta, timezone
 from .providers.connpass import ConnpassException
 from .providers.connpass_snapshot import PREFECTURE_POOL
+from .storage import is_s3, is_url, read_json, write_json
 from . import service
 
 JST = timezone(timedelta(hours=9))
@@ -41,7 +43,16 @@ DEFAULT_SETTINGS = {
 }
 
 
+# Lambda stops a function dead at its timeout, so no request may start unless
+# it could still finish, and its result be saved, before then.
+DEADLINE_MARGIN_SECONDS = REQUEST_TIMEOUT + 30
+
+
 class BudgetExhausted(Exception):
+    pass
+
+
+class DeadlineReached(Exception):
     pass
 
 
@@ -63,16 +74,14 @@ class SyncState:
     *before* each request: a request that fails still counts upstream."""
 
     def __init__(self, path, daily_limit, interval_seconds,
-                 clock=time.time, sleep=time.sleep):
+                 clock=time.time, sleep=time.sleep, deadline=None):
         self.path = path
         self.daily_limit = daily_limit
         self.interval_seconds = interval_seconds
         self.clock = clock
         self.sleep = sleep
-        self.state = {}
-        if os.path.exists(path):
-            with open(path, "r", encoding="utf-8") as f:
-                self.state = json.load(f)
+        self.deadline = deadline
+        self.state = read_json(path) or {}
 
     def today(self) -> str:
         return datetime.fromtimestamp(self.clock(), JST).strftime("%Y-%m-%d")
@@ -90,6 +99,10 @@ class SyncState:
             raise BudgetExhausted()
         wait = (self.state.get("last_request_at", 0)
                 + self.interval_seconds - self.clock())
+        if self.deadline is not None and \
+                self.clock() + max(0, wait) + DEADLINE_MARGIN_SECONDS \
+                > self.deadline:
+            raise DeadlineReached()
         if wait > 0:
             self.sleep(wait)
         # Re-read the date after sleeping, in case midnight passed.
@@ -107,7 +120,7 @@ class SyncState:
         self.save()
 
     def save(self):
-        write_json_atomic(self.path, self.state)
+        write_json(self.path, self.state)
 
 
 class ConnpassClient:
@@ -142,24 +155,17 @@ class ConnpassClient:
         return response.json()
 
 
-def write_json_atomic(path, data):
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False)
-    os.replace(tmp, path)
-
-
 def load_snapshot(path) -> dict:
-    if os.path.exists(path):
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
+    snapshot = read_json(path)
+    if snapshot is not None:
+        return snapshot
     return {"schema_version": "1.0", "pools": {}, "groups": None,
             "backfill": None}
 
 
 def save_snapshot(path, snapshot, now: datetime):
     snapshot["generated_at"] = iso(now)
-    write_json_atomic(path, snapshot)
+    write_json(path, snapshot)
 
 
 def get_pool(snapshot, name) -> dict:
@@ -346,7 +352,7 @@ def run_cycle(path, config, client, state: SyncState, now=None) -> dict:
     months = recent_months(now, settings["recent_months_before"],
                            settings["recent_months_after"])
     result = {"recent": {}, "groups": None, "backfill_requests": 0,
-              "stopped": None}
+              "stopped": None, "failed": []}
 
     def save():
         save_snapshot(path, snapshot, now)
@@ -359,13 +365,20 @@ def run_cycle(path, config, client, state: SyncState, now=None) -> dict:
         except BudgetExhausted:
             result["stopped"] = "daily request budget exhausted"
             return False
+        except DeadlineReached:
+            # Not an error: backfill saved every page it fetched, and the
+            # next cycle continues from there.
+            result["stopped"] = "out of time"
+            return False
         except ConnpassException as e:
+            result["failed"].append(name)
             print({"message": "connpass sync step failed", "step": name,
                    "status_code": e.status_code, "detail": e.message})
             if e.status_code == 429:
                 result["stopped"] = "rate limited by connpass (429)"
                 return False
         except requests.RequestException as e:
+            result["failed"].append(name)
             print({"message": "connpass sync step failed", "step": name,
                    "detail": str(e)})
         return True
@@ -399,6 +412,42 @@ def default_state_path(snapshot_path) -> str:
     return os.path.splitext(snapshot_path)[0] + ".state.json"
 
 
+def prepare(path, deadline=None):
+    config = service.config
+    settings = sync_settings(config)
+    state = SyncState(default_state_path(path),
+                      settings["daily_request_limit"],
+                      settings["request_interval_seconds"],
+                      deadline=deadline)
+    client = ConnpassClient(state, api_key=service.connpass_api_key,
+                            user_agent=service.get_user_agent(config))
+    return config, settings, state, client
+
+
+def lambda_handler(event, context):
+    path = service.connpass_snapshot_location
+    if not path or not is_s3(path):
+        raise RuntimeError("CONNPASS_SNAPSHOT must be an s3:// location")
+
+    deadline = time.time() + context.get_remaining_time_in_millis() / 1000
+    config, settings, state, client = prepare(path, deadline)
+
+    # A schedule can fire twice; the second run must not spend the budget.
+    interval = settings["interval_minutes"] * 60
+    if state.seconds_until_next_cycle(interval / 2) > 0:
+        result = {"skipped": "the last cycle started too recently"}
+    else:
+        state.mark_cycle_started()
+        result = run_cycle(path, config, client, state)
+    result["requests_used_today"] = state.requests_used()
+    print({"message": "connpass sync cycle finished", **result})
+    if result.get("failed"):
+        # Whatever was fetched is saved; failing makes the outage visible in
+        # the function's Errors metric.
+        raise RuntimeError(f"Failed steps: {', '.join(result['failed'])}")
+    return result
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Sync connpass events into the API's snapshot file.")
@@ -407,18 +456,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     path = service.connpass_snapshot_location
-    if not path or path.startswith(("http://", "https://")):
+    if not path or is_url(path) or is_s3(path):
         print("CONNPASS_SNAPSHOT must be set to a local file path",
               file=sys.stderr)
         return 2
 
-    config = service.config
-    settings = sync_settings(config)
-    state = SyncState(default_state_path(path),
-                      settings["daily_request_limit"],
-                      settings["request_interval_seconds"])
-    client = ConnpassClient(state, api_key=service.connpass_api_key,
-                            user_agent=service.get_user_agent(config))
+    config, settings, state, client = prepare(path)
 
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     # Two sync processes would each pace themselves but jointly exceed

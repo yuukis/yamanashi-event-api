@@ -18,6 +18,9 @@ class EventRequestCache:
         self._store = {}
         self._expiry = {}
 
+    def __len__(self) -> int:
+        return sum(key.endswith(":content") for key in self._store)
+
     def get(self, key_data) -> dict | None:
         key = self.generate_key(key_data)
         key_content = key + ":content"

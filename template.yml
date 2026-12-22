@@ -1,10 +1,14 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
+Description: >
+  Yamanashi Tech Events API on Lambda. Two scheduled functions fetch all
+  upstream data into S3; the API function only reads it. See docs/aws.ja.md.
 
 Parameters:
   ConnpassApiKey:
     Type: String
-    Description: "API key for Connpass integration"
+    NoEcho: true
+    Description: "connpass API key. Only the sync function uses it."
   EventsRefreshToken:
     Type: String
     Default: ""
@@ -14,26 +18,226 @@ Parameters:
     Type: String
     Default: "60"
     Description: "Minimum seconds between accepted admin refresh calls"
+  SyncEnabled:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: >
+      Whether the connpass sync runs on schedule. Never enable it while
+      another sync (such as the VPS) uses the same API key: together they
+      would exceed connpass's 100 requests per day.
+  SyncSchedule:
+    Type: String
+    Default: "rate(2 hours)"
+    Description: >
+      How often the sync function runs one cycle. Keep it in step with
+      connpass_sync.interval_minutes in app/config.yaml, which sizes the
+      daily request budget per cycle.
+  SyncReservedConcurrency:
+    Type: String
+    Default: "1"
+    AllowedValues: ["1", "none"]
+    Description: >
+      "1" stops two sync runs overlapping (they would jointly exceed
+      connpass's rate limit). Use "none" on accounts whose concurrency quota
+      is too low to reserve any (new accounts often start at 10).
+  LogRetentionDays:
+    Type: Number
+    Default: 14
+    Description: "CloudWatch Logs retention for all functions"
+  CustomDomainName:
+    Type: String
+    Default: ""
+    Description: "Custom domain for the API. Leave empty to skip."
+  CertificateArn:
+    Type: String
+    Default: ""
+    Description: >
+      ACM certificate for CustomDomainName, issued in this stack's region.
+      Required if CustomDomainName is set.
+
+Conditions:
+  ReserveSyncConcurrency: !Equals [!Ref SyncReservedConcurrency, "1"]
+  IsSyncEnabled: !Equals [!Ref SyncEnabled, "true"]
+  HasCustomDomain: !Not [!Equals [!Ref CustomDomainName, ""]]
+
+Globals:
+  Function:
+    CodeUri: .
+    Runtime: python3.14
+    Architectures:
+      - arm64
+    Environment:
+      Variables:
+        CONNPASS_SNAPSHOT: !Sub "s3://${SnapshotBucket}/connpass-snapshot.json"
+        FEEDS_SNAPSHOT: !Sub "s3://${SnapshotBucket}/feeds-snapshot.json"
 
 Resources:
+  # Private. Retained on stack deletion: it also holds today's connpass
+  # request count, and the snapshot takes about a day of budget to rebuild.
+  SnapshotBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      # CORS is left to the app's CORSMiddleware; configuring it here too
+      # would override the app's headers.
+      DefaultRouteSettings:
+        # Caps the cost of a request flood; normal traffic is far below.
+        ThrottlingRateLimit: 20
+        ThrottlingBurstLimit: 60
+
+  # Keep this logical ID: CloudFormation creates a renamed resource before
+  # deleting the old one, and both would claim the same FunctionName.
   FastApiFunction:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: eventapi-lambda
       Handler: app.main.lambda_handler
-      Runtime: python3.14
-      MemorySize: 512
-      Timeout: 30
+      # CPU scales with memory (1 vCPU at 1769 MB).
+      MemorySize: 1024
+      # HTTP APIs give up after 30 seconds.
+      Timeout: 29
       Environment:
         Variables:
-          CONNPASS_API_KEY: !Ref ConnpassApiKey
           EVENTS_REFRESH_TOKEN: !Ref EventsRefreshToken
           EVENTS_REFRESH_MIN_INTERVAL_SECONDS: !Ref EventsRefreshMinIntervalSeconds
       Policies:
-        - AWSLambdaBasicExecutionRole
+        - S3ReadPolicy:
+            BucketName: !Ref SnapshotBucket
+        # POST /admin/archive/refresh rewrites the feed snapshot.
+        - Statement:
+            - Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub "arn:${AWS::Partition}:s3:::${SnapshotBucket}/feeds-snapshot.json"
+      LoggingConfig:
+        LogGroup: !Ref ApiLogGroup
       Events:
-        ApiGateway:
-          Type: Api
+        Http:
+          Type: HttpApi
           Properties:
-            Path: /{proxy+}
-            Method: ANY
+            ApiId: !Ref HttpApi
+
+  SyncFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: eventapi-sync
+      Handler: app.sync.lambda_handler
+      MemorySize: 512
+      # Lambda's maximum. Requests are paced 13 seconds apart; the handler
+      # stops before the timeout and the next cycle continues.
+      Timeout: 900
+      ReservedConcurrentExecutions: !If
+        - ReserveSyncConcurrency
+        - 1
+        - !Ref AWS::NoValue
+      Environment:
+        Variables:
+          CONNPASS_API_KEY: !Ref ConnpassApiKey
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref SnapshotBucket
+      LoggingConfig:
+        LogGroup: !Ref SyncLogGroup
+      # A retried cycle would spend connpass budget a second time.
+      EventInvokeConfig:
+        MaximumRetryAttempts: 0
+      Events:
+        Schedule:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: !Ref SyncSchedule
+            State: !If [IsSyncEnabled, ENABLED, DISABLED]
+            RetryPolicy:
+              MaximumRetryAttempts: 0
+
+  FeedsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: eventapi-feeds
+      Handler: app.feeds.lambda_handler
+      MemorySize: 512
+      Timeout: 60
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref SnapshotBucket
+      LoggingConfig:
+        LogGroup: !Ref FeedsLogGroup
+      EventInvokeConfig:
+        MaximumRetryAttempts: 0
+      Events:
+        Schedule:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: "rate(1 hour)"
+
+  # Not named /aws/lambda/...: Lambda has already created that group for the
+  # existing function, and CloudFormation can't create it again.
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /eventapi/api
+      RetentionInDays: !Ref LogRetentionDays
+
+  SyncLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /eventapi/sync
+      RetentionInDays: !Ref LogRetentionDays
+
+  FeedsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /eventapi/feeds
+      RetentionInDays: !Ref LogRetentionDays
+
+  ApiDomain:
+    Type: AWS::ApiGatewayV2::DomainName
+    Condition: HasCustomDomain
+    Metadata:
+      cfn-lint:
+        config:
+          ignore_checks:
+            - W1030  # CertificateArn may be empty: then this isn't created
+    Properties:
+      DomainName: !Ref CustomDomainName
+      DomainNameConfigurations:
+        - CertificateArn: !Ref CertificateArn
+          EndpointType: REGIONAL
+          SecurityPolicy: TLS_1_2
+
+  ApiDomainMapping:
+    Type: AWS::ApiGatewayV2::ApiMapping
+    Condition: HasCustomDomain
+    Properties:
+      ApiId: !Ref HttpApi
+      DomainName: !Ref ApiDomain
+      Stage: !Ref HttpApi.Stage
+
+Outputs:
+  ApiUrl:
+    Description: "URL of the API without a custom domain"
+    Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}"
+  SnapshotBucketName:
+    Description: "Bucket holding the snapshots and the sync state"
+    Value: !Ref SnapshotBucket
+  CustomDomainTarget:
+    Condition: HasCustomDomain
+    Description: "Point a CNAME record for CustomDomainName at this value"
+    Value: !GetAtt ApiDomain.RegionalDomainName

@@ -51,13 +51,34 @@ jobs:
 
       - name: Deploy with SAM
         run: |
+          # Pass every parameter, also when it is empty: CloudFormation keeps
+          # the previous value of one that is left out, so deleting a secret
+          # or variable would otherwise have no effect. The inner quotes are
+          # needed because SAM CLI rejects an empty value without them.
+          overrides=(
+            "ConnpassApiKey=\"${CONNPASS_API_KEY}\""
+            "EventsRefreshToken=\"${EVENTS_REFRESH_TOKEN}\""
+            "EventsRefreshMinIntervalSeconds=\"${EVENTS_REFRESH_MIN_INTERVAL_SECONDS:-60}\""
+            "SyncEnabled=\"${SYNC_ENABLED:-false}\""
+            "SyncReservedConcurrency=\"${SYNC_RESERVED_CONCURRENCY:-1}\""
+            "CustomDomainName=\"${CUSTOM_DOMAIN_NAME}\""
+            "CertificateArn=\"${CERTIFICATE_ARN}\""
+          )
+
           sam deploy --stack-name eventapi-stack \
             --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
             --resolve-s3 \
             --force-upload \
             --no-confirm-changeset --no-fail-on-empty-changeset \
-            --parameter-overrides ConnpassApiKey=${{ secrets.CONNPASS_API_KEY }}
+            --parameter-overrides "${overrides[@]}"
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_REGION: ap-northeast-1
+          CONNPASS_API_KEY: ${{ secrets.CONNPASS_API_KEY }}
+          EVENTS_REFRESH_TOKEN: ${{ secrets.EVENTS_REFRESH_TOKEN }}
+          EVENTS_REFRESH_MIN_INTERVAL_SECONDS: ${{ secrets.EVENTS_REFRESH_MIN_INTERVAL_SECONDS }}
+          SYNC_ENABLED: ${{ vars.AWS_SYNC_ENABLED }}
+          SYNC_RESERVED_CONCURRENCY: ${{ vars.AWS_SYNC_RESERVED_CONCURRENCY }}
+          CUSTOM_DOMAIN_NAME: ${{ vars.AWS_CUSTOM_DOMAIN_NAME }}
+          CERTIFICATE_ARN: ${{ vars.AWS_CERTIFICATE_ARN }}
