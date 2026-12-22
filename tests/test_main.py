@@ -975,7 +975,7 @@ def test_read_group_events_connpass_chapter():
 @patch("app.service.cache", EventRequestCache(prefix="test_group_events_ical_"))
 @patch("app.service.IcalEventRequest", MockICalEventRequest)
 def test_read_group_events_icalendar():
-    # config.yaml's real icalendar entry, resolved from config alone
+    # tests/config.yaml's icalendar entry, resolved from config alone
     response = client.get("/groups/yamanashi-wordpress-meetup/events")
     assert response.status_code == 200
 
@@ -989,7 +989,7 @@ def test_read_group_events_icalendar():
 @patch("app.service.cache", EventRequestCache(prefix="test_group_events_archive_"))
 @patch("app.service.split_connpass_scope", return_value=([], []))
 def test_read_group_events_archive(mock_split_connpass_scope):
-    # "yamanashi-web" is also a real plain subdomain; neutralize
+    # "yamanashi-web" is also a plain subdomain; neutralize
     # scope.connpass to force the archive-only resolution path.
     response = client.get("/groups/yamanashi-web/events")
     assert response.status_code == 200
@@ -1035,7 +1035,7 @@ def test_find_group_source_not_found():
 
 @patch("app.service.ArchiveIndexRequest", MockArchiveIndexRequestJagyamanashi)
 def test_find_group_source_also_archive_when_archive_key_matches_primary():
-    # "jagyamanashi" is a real plain connpass entry in config.yaml.
+    # "jagyamanashi" is a plain connpass entry in tests/config.yaml.
     source = find_group_source("jagyamanashi")
     assert source["type"] == "connpass"
     assert source["subdomain"] == "jagyamanashi"

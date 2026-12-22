@@ -1,0 +1,36 @@
+# Settings used by the tests instead of app/config.yaml, so that they pass
+# whatever region the API is set up for. See tests/conftest.py.
+
+metadata:
+  title: 'Test Tech Events API'
+  description: 'Settings for the tests.'
+  version: '0.0.0'
+
+api_client:
+  user_agent: 'TestTechEventAPI/{version}'
+
+recent_days: 120
+
+scope:
+  prefecture:
+    - '山梨県'
+
+  connpass:
+    - subdomain: 'jagyamanashi'
+    - subdomain: 'shingenpy'
+    - subdomain: 'yamanashi-web' # also in the archive index of the tests
+    - subdomain: 'soracomug-tokyo'
+      title_keyword: '山梨'
+      key: 'soracomug-yamanashi'
+      name: 'SORACOM UG 山梨'
+
+  icalendar:
+    - key: 'yamanashi-wordpress-meetup'
+      name: 'Yamanashi WordPress Meetup'
+      image_url: null
+      group_url: https://www.meetup.com/ja-JP/yamanashi-wordpress-meetup/
+      ical_url: https://www.meetup.com/ja-JP/Yamanashi-WordPress-Meetup/events/ical/
+
+  archives:
+    - url:
+        - https://yuukis.github.io/yamanashi-event-archive/index.json
