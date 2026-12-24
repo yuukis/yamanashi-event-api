@@ -2421,9 +2421,14 @@ def test_refresh_archive_indexes_resets_memoized_group_keys():
     assert service._archive_group_keys is None
 
 
-@patch("app.service.ConnpassEventRequest", MockConnpassEventRequest)
-@patch("app.service.IcalEventRequest", MockICalEventRequest)
-@patch("app.service.cache", EventRequestCache(prefix="test_legacy_routes_"))
+@patch("app.service.request_events",
+       side_effect=AssertionError("upstream query"))
+def test_read_event_requires_a_snapshot(request_events):
+    response = client.get("/events/event_1@connpass.com")
+    assert response.status_code == 503
+    assert response.json() == {"detail": "CONNPASS_SNAPSHOT is not configured"}
+
+
 def test_legacy_routes_removed():
     schema = client.get("/openapi.json").json()
     legacy = [
@@ -2438,7 +2443,7 @@ def test_legacy_routes_removed():
         assert path not in schema["paths"]
 
     for url in [
-        "/events/today", "/events/summary",
+        # /events/today and /events/summary now match /events/{uid}.
         "/events/in/2023", "/events/in/2023/12", "/events/in/2024/01/28",
         "/events/from/2023/12/to/2024/01",
     ]:

@@ -369,6 +369,12 @@ def test_event_by_uid_with_fields(s3, upstream):
                                "title": "Event 1"}
 
 
+def test_event_by_uid_before_the_first_sync(s3, upstream):
+    do_sync()
+    with fresh_process():
+        assert client.get("/events/event_1@connpass.com").status_code == 503
+
+
 def test_event_by_uid_not_modified(s3, upstream):
     save_events_for_lookup()
     with fresh_process():
@@ -378,7 +384,7 @@ def test_event_by_uid_not_modified(s3, upstream):
     assert second.status_code == 304
 
 
-@pytest.mark.parametrize("uid", ["event_9@connpass.com", "%20"])
+@pytest.mark.parametrize("uid", ["event_9@connpass.com", "%20", "today"])
 def test_event_by_uid_not_found(s3, upstream, uid):
     save_events_for_lookup()
     with fresh_process():
@@ -470,7 +476,7 @@ def test_mcp_works_without_a_session():
     # Including for clients still holding a session from another process.
     for headers in ({}, {"Mcp-Session-Id": "0" * 32}):
         response = mcp("tools/list", headers=headers)
-        assert len(response.json()["result"]["tools"]) == 12
+        assert len(response.json()["result"]["tools"]) == 13
 
 
 def test_mcp_tool_call(s3, upstream):

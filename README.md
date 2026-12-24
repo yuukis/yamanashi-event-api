@@ -103,7 +103,8 @@ server) or [AWS での運用](docs/aws.ja.md) (Lambda).
     curl http://localhost:8000/events/range/from/2023/12/to/2024/02
     ```
 
-* Get a single event by its `uid`, whenever it takes place
+* Get a single event by its `uid`, whenever it takes place (requires a
+  [connpass snapshot](#connpass-snapshot))
 
     ```sh
     curl http://localhost:8000/events/event_415940@connpass.com

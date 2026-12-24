@@ -220,7 +220,8 @@ async def read_events_upcoming(
 @app.get("/events/{uid}", response_model=Event,
          operation_id="get_event",
          summary="Get a single event",
-         responses={404: {"description": "Event not found"}})
+         responses={404: {"description": "Event not found"},
+                    503: {"description": "No connpass snapshot"}})
 async def read_event(
     response: Response,
     uid: str,
@@ -228,6 +229,12 @@ async def read_event(
     if_modified_since: str = Header(None)
 ):
     """Finds the event whenever it takes place, including cancelled ones."""
+    # Without a snapshot this would page through connpass's full history,
+    # which its request limits don't allow.
+    if service.connpass_snapshot is None:
+        raise HTTPException(status_code=503,
+                            detail="CONNPASS_SNAPSHOT is not configured")
+
     events = []
     # A blank uid would mean "no filter" to get_events().
     if uid.strip():
@@ -702,6 +709,7 @@ mcp = FastApiMCP(app, include_operations=[
     "list_events_by_month",
     "list_events_by_day",
     "list_events_by_range",
+    "get_event",
     "list_groups",
     "get_group",
     "list_group_events",
