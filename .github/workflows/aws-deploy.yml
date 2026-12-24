@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+  # Used by release.yml.
+  workflow_dispatch:
 
 # Deploy one at a time: two runs updating eventapi-stack at once make the
 # later changeset obsolete and fail. A run in progress is never cancelled

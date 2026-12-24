@@ -6,6 +6,8 @@ on:
       - '*'
     branches:
       - 'main'
+  # Used by release.yml.
+  workflow_dispatch:
 
 jobs:
   # Skips the job below, instead of failing it, where the secrets are not
