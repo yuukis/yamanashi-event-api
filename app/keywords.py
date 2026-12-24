@@ -24,6 +24,14 @@ HTML_TAG_PATTERN = re.compile(r"<[^>]+>")
 CASE_VARIANTS = str.maketrans({"\u0130": "i", "\u0131": "i", "\u017f": "s"})
 
 
+def strip_tags(html: str) -> str:
+    # No tag ends after the last ">". Without this limit, every unclosed "<"
+    # makes the pattern scan the rest of the text, which takes seconds for a
+    # description with many of them.
+    end = html.rfind(">") + 1
+    return HTML_TAG_PATTERN.sub(" ", html[:end]) + html[end:]
+
+
 def fold(text: str) -> str:
     return text.translate(CASE_VARIANTS).lower()
 
@@ -84,7 +92,7 @@ class KeywordExtractor:
 
     def _extract(self, title, catch, hash_tag, group, description,
                  max_keywords):
-        description = HTML_TAG_PATTERN.sub(" ", description)
+        description = strip_tags(description)
         # Searching for a plain string is many times faster than running a
         # regular expression, and rules out nearly all of them.
         folded = fold("\n".join((title, catch, hash_tag, group, description)))

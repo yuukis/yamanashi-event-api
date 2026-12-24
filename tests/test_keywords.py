@@ -1,8 +1,10 @@
 import re
 import sys
+import time
 import unittest
 from unittest.mock import patch
 from app.keywords import KeywordExtractor, fold, required_literal
+from app.keywords import strip_tags
 from app.models import Event
 
 
@@ -130,6 +132,29 @@ class TestKeywordExtractor(unittest.TestCase):
                 self.extractor.extract(make_event(title=f"Python #{i}"))
 
         self.assertLessEqual(len(self.extractor._memo), 3)
+
+
+class TestStripTags(unittest.TestCase):
+    def test_strip_tags(self):
+        for html, expected in {
+            "": "",
+            "no tags": "no tags",
+            "<p>AWS</p>": " AWS ",
+            "<p>1 < 2": " 1 < 2",
+            "a > b <i": "a > b <i",
+            "<>": "<>",
+            # broken markup counts as one tag up to the next ">"
+            '<a href="index.html<br>Python': " Python",
+        }.items():
+            with self.subTest(html=html):
+                self.assertEqual(strip_tags(html), expected)
+
+    def test_unclosed_tags_take_linear_time(self):
+        # Milliseconds; about 10 s if the time grows quadratically.
+        html = "<p>" + "<a" * 100_000
+        start = time.perf_counter()
+        self.assertEqual(strip_tags(html), " " + "<a" * 100_000)
+        self.assertLess(time.perf_counter() - start, 1)
 
 
 class TestRequiredLiteral(unittest.TestCase):
