@@ -4,7 +4,7 @@
 metadata:
   title: 'Yamanashi Tech Events API'
   description: 'This is an API for Tech events in Yamanashi prefecture.'
-  version: '1.9.1'
+  version: '1.9.2'
 
 api_client:
   # Sent to connpass. Change this in a fork, so that it identifies you.
