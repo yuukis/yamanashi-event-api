@@ -57,11 +57,6 @@ except ValueError:
     events_refresh_min_interval = 60
 
 
-# Results computed from the current snapshots; see snapshot_version().
-SNAPSHOT_CACHE_MAX_ENTRIES = 50
-_snapshot_cache = (None, EventRequestCache())
-
-
 def feed_cache():
     if feeds_snapshot is None:
         return cache
@@ -72,21 +67,13 @@ def snapshot_version():
     """Identifies the data being served when all of it comes from snapshots,
     else None.
 
-    Results are then cached until the version changes, instead of being
-    refreshed by a background task after every response: Lambda only returns
-    a response once its background tasks have finished."""
+    Results are then computed per request: that takes milliseconds, while
+    keeping them takes megabytes for each long date range. There is nothing
+    to refresh in the background either, which matters on Lambda: it only
+    returns a response once its background tasks have finished."""
     if connpass_snapshot is None or feeds_snapshot is None:
         return None
     return connpass_snapshot.version(), feeds_snapshot.version()
-
-
-def get_snapshot_cache(version) -> EventRequestCache:
-    global _snapshot_cache
-    current, entries = _snapshot_cache
-    if current != version or len(entries) >= SNAPSHOT_CACHE_MAX_ENTRIES:
-        entries = EventRequestCache()
-        _snapshot_cache = (version, entries)
-    return entries
 
 
 def normalize_event_params(params):
@@ -121,20 +108,8 @@ def get_events(params,
 
     params = normalize_event_params(params)
 
-    version = snapshot_version()
-    if version is not None and params["uid"] is not None:
-        # Cheap to look up, and there are any number of uids: caching them
-        # would push the event lists out of the bounded cache.
+    if snapshot_version() is not None:
         return request_events(params)
-
-    if version is not None:
-        entries = get_snapshot_cache(version)
-        events, last_modified = get_events_from_cache(entries, params)
-        if events is None:
-            events, last_modified = request_events(params)
-            entries.set(params, Event.to_json(events),
-                        last_modified=last_modified, ex=ex)
-        return events, last_modified
 
     events, last_modified = get_events_from_cache(cache, params)
 
@@ -452,17 +427,8 @@ def get_groups(params,
 
     last_modified = None
 
-    version = snapshot_version()
-    if version is not None:
-        entries = get_snapshot_cache(version)
-        # Events and groups share the cache; keep their keys apart.
-        key = {"groups": params}
-        groups, last_modified = get_groups_from_cache(entries, key)
-        if groups is None:
-            groups, last_modified = request_groups(params)
-            entries.set(key, Group.to_json(groups),
-                        last_modified=last_modified, ex=3600*72)
-        return groups, last_modified
+    if snapshot_version() is not None:
+        return request_groups(params)
 
     groups, last_modified = get_groups_from_cache(cache, params)
 
