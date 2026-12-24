@@ -146,8 +146,8 @@ elsewhere (e.g. for a serverless deployment); the API re-fetches it every
 
 Setting `FEEDS_SNAPSHOT` as well makes the API read iCalendar feeds and
 archive indexes from a snapshot written by `python -m app.feeds --loop`. The
-API then never waits for an upstream server, and caches every result until a
-snapshot changes instead of recomputing it after each request.
+API then never waits for an upstream server, and computes each response from
+the snapshots instead of keeping responses in memory.
 
 ### AWS Lambda
 

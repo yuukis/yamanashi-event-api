@@ -273,7 +273,7 @@ def fresh_process():
         service, config=CONFIG, connpass_snapshot=connpass_snapshot,
         feeds_snapshot=feeds_snapshot, feeds_snapshot_location=FEEDS_LOCATION,
         cache=service.EventRequestCache(), events_refresh_token="secret",
-        _snapshot_cache=(None, service.EventRequestCache()))
+        keyword_extractor=service.KeywordExtractor())
 
 
 def save_connpass(*events):
@@ -303,33 +303,47 @@ def test_api_serves_snapshots_without_any_upstream(s3, upstream):
     assert first.headers["last-modified"] == "Tue, 01 Dec 2026 00:00:00 GMT"
 
 
-def test_api_caches_until_the_snapshot_changes(s3, upstream):
+def test_api_serves_a_changed_snapshot(s3, upstream):
     save_connpass(raw_event(1, "2026-12-05T19:00:00+09:00"))
     do_sync()
-    with fresh_process(), patch("app.service.request_events",
-                                wraps=service.request_events) as request:
-        client.get(PATH)
-        client.get(PATH)
-        assert request.call_count == 1  # and no background refresh
+    with fresh_process():
+        assert len(uids(client.get(PATH))) == 2
         # Same generated_at: the sync saves several times in one cycle.
         save_connpass(raw_event(1, "2026-12-05T19:00:00+09:00"),
                       raw_event(2, "2026-12-06T19:00:00+09:00"))
         assert len(uids(client.get(PATH))) == 3
 
 
+def test_api_keeps_no_results_in_memory(s3, upstream):
+    save_connpass(raw_event(1, "2026-12-05T19:00:00+09:00"))
+    do_sync()
+    with fresh_process(), patch("app.service.request_events",
+                                wraps=service.request_events) as request:
+        for keyword in ("a", "b", "c"):
+            client.get(PATH, params={"keyword": keyword})
+        client.get("/groups")
+        assert request.call_count == 3  # and no background refresh
+        assert len(service.cache) == 0
+
+
+def test_repeated_requests_extract_keywords_once(s3, upstream):
+    save_connpass(raw_event(1, "2026-12-05T19:00:00+09:00"))
+    do_sync()
+    with fresh_process():
+        extractor = service.keyword_extractor
+        with patch.object(extractor, "_extract",
+                          wraps=extractor._extract) as extract:
+            first = client.get(PATH)
+            count = extract.call_count
+            assert count > 0
+            assert client.get(PATH).json() == first.json()
+            assert extract.call_count == count
+
+
 def test_api_answers_503_before_the_first_sync(s3, upstream):
     do_sync()
     with fresh_process():
         assert client.get(PATH).status_code == 503
-
-
-def test_snapshot_cache_is_bounded(s3, upstream):
-    save_connpass()
-    do_sync()
-    with fresh_process(), patch("app.service.SNAPSHOT_CACHE_MAX_ENTRIES", 3):
-        for i in range(10):
-            client.get(PATH, params={"keyword": str(i)})
-            assert len(service._snapshot_cache[1]) <= 3
 
 
 def save_events_for_lookup():
@@ -421,25 +435,14 @@ def test_event_by_uid_not_found(s3, upstream, uid):
 
 def test_uid_lookup_extracts_keywords_only_for_the_match(s3, upstream):
     save_events_for_lookup()
-    extractor = service.keyword_extractor
-    with fresh_process(), patch.object(extractor, "extract",
-                                       wraps=extractor.extract) as extract:
-        client.get("/events/event_9@connpass.com")
-        assert extract.call_count == 0
-        client.get("/events/event_1@connpass.com")
-        assert extract.call_count == 1
-
-
-def test_uid_lookups_keep_the_cached_lists(s3, upstream):
-    save_events_for_lookup()
-    with fresh_process(), patch("app.service.SNAPSHOT_CACHE_MAX_ENTRIES", 3):
-        client.get(PATH)
-        for i in range(10):
-            client.get(f"/events/event_{i}@connpass.com")
-            client.get(PATH, params={"uid": f"event_{i}@connpass.com"})
-        with patch("app.service.request_events",
-                   side_effect=AssertionError("not cached")):
-            assert len(uids(client.get(PATH))) == 2
+    with fresh_process():
+        extractor = service.keyword_extractor
+        with patch.object(extractor, "extract",
+                          wraps=extractor.extract) as extract:
+            client.get("/events/event_9@connpass.com")
+            assert extract.call_count == 0
+            client.get("/events/event_1@connpass.com")
+            assert extract.call_count == 1
 
 
 def test_archive_refresh_reaches_other_processes(s3, upstream):
