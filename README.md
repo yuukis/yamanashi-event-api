@@ -215,6 +215,20 @@ Dependabot (`.github/dependabot.yml`) also opens these upgrades as pull
 requests: a weekly PR grouping all minor and patch updates, a separate PR
 for each major update, and a monthly PR for GitHub Actions.
 
+## Releasing
+
+Run the `Release` workflow on `main` with the version to release, from the
+Actions tab or with the GitHub CLI:
+
+```sh
+gh workflow run release.yml -f version=1.10.0
+```
+
+It runs the tests, sets `metadata.version` in `app/config.yaml`, commits and
+tags it, creates a GitHub release with generated notes, and publishes the
+Docker image and the API document. Don't edit the version or push a tag by
+hand. Merging to `main` alone never changes the version.
+
 ## Using It for Other Regions
 
 The API is built for Yamanashi, but the region and communities it covers are
