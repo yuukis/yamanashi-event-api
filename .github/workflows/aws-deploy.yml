@@ -45,7 +45,8 @@ jobs:
 
   deploy:
     needs: check
-    if: needs.check.outputs.ready == 'true'
+    # A manual run can pick any branch; only main may be deployed.
+    if: needs.check.outputs.ready == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
     steps:
