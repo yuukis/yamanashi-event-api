@@ -1,5 +1,7 @@
+import hashlib
 import os
 import re
+from itertools import islice
 import yaml
 
 dirname = os.path.dirname(__file__)
@@ -12,8 +14,40 @@ GROUP_SCORE = 4
 DESCRIPTION_SCORE = 1
 DESCRIPTION_MAX_MATCHES = 3
 MAX_KEYWORDS = 5
+# Far more than there are events; an entry takes a few hundred bytes.
+MEMO_MAX_ENTRIES = 10_000
 
 HTML_TAG_PATTERN = re.compile(r"<[^>]+>")
+
+# Characters that re.IGNORECASE equates with an ASCII letter although
+# str.lower() doesn't turn them into it.
+CASE_VARIANTS = str.maketrans({"\u0130": "i", "\u0131": "i", "\u017f": "s"})
+
+
+def fold(text: str) -> str:
+    return text.translate(CASE_VARIANTS).lower()
+
+
+def required_literal(pattern: str) -> str:
+    """The longest string that fold(text) contains whenever `pattern`
+    matches text, or "" if none could be determined."""
+    try:
+        # Undocumented, hence the fallback: without a literal, extraction is
+        # only slower.
+        items = list(re._parser.parse(pattern, re.IGNORECASE))
+        literal = re._constants.LITERAL
+    except (AttributeError, TypeError):
+        return ""
+
+    runs = [""]
+    for op, value in items:
+        char = chr(value) if op is literal else ""
+        # Other alphabets have more case variants than fold() handles.
+        if char and (char.isascii() or char.lower() == char.upper()):
+            runs[-1] += char.lower()
+        else:
+            runs.append("")
+    return max(runs, key=len)
 
 
 class KeywordExtractor:
@@ -23,9 +57,11 @@ class KeywordExtractor:
 
         self.rules = []
         for item in config.get("keywords", []):
-            patterns = [re.compile(pattern, re.IGNORECASE)
+            patterns = [(required_literal(pattern),
+                         re.compile(pattern, re.IGNORECASE))
                         for pattern in item["patterns"]]
             self.rules.append((item["keyword"], patterns))
+        self._memo = {}
 
     def extract(self, event, max_keywords=MAX_KEYWORDS):
         title = event.title or ""
@@ -33,12 +69,32 @@ class KeywordExtractor:
         hash_tag = event.hash_tag or ""
         group = f"{event.group_key or ''} {event.group_name or ''}"
         description = getattr(event, "description", None) or ""
+
+        # Keyed by a digest, so that the memo doesn't keep the texts alive.
+        texts = (title, catch, hash_tag, group, description)
+        key = hashlib.blake2b(repr((texts, max_keywords)).encode(),
+                              digest_size=16).digest()
+        keywords = self._memo.get(key)
+        if keywords is None:
+            keywords = self._extract(*texts, max_keywords)
+            if len(self._memo) >= MEMO_MAX_ENTRIES:
+                self._memo.clear()
+            self._memo[key] = keywords
+        return list(keywords)
+
+    def _extract(self, title, catch, hash_tag, group, description,
+                 max_keywords):
         description = HTML_TAG_PATTERN.sub(" ", description)
+        # Searching for a plain string is many times faster than running a
+        # regular expression, and rules out nearly all of them.
+        folded = fold("\n".join((title, catch, hash_tag, group, description)))
 
         scores = {}
         for keyword, patterns in self.rules:
             score = 0
-            for pattern in patterns:
+            for literal, pattern in patterns:
+                if literal not in folded:
+                    continue
                 if pattern.search(title):
                     score += TITLE_SCORE
                 if pattern.search(catch):
@@ -47,11 +103,11 @@ class KeywordExtractor:
                     score += HASH_TAG_SCORE
                 if pattern.search(group):
                     score += GROUP_SCORE
-                matches = len(pattern.findall(description))
-                matches = min(matches, DESCRIPTION_MAX_MATCHES)
-                score += matches * DESCRIPTION_SCORE
+                matches = islice(pattern.finditer(description),
+                                 DESCRIPTION_MAX_MATCHES)
+                score += sum(1 for _ in matches) * DESCRIPTION_SCORE
             if score > 0:
                 scores[keyword] = score
 
         ranked = sorted(scores.items(), key=lambda item: (-item[1], item[0]))
-        return [keyword for keyword, _ in ranked[:max_keywords]]
+        return tuple(keyword for keyword, _ in ranked[:max_keywords])

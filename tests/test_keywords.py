@@ -1,5 +1,8 @@
+import re
+import sys
 import unittest
-from app.keywords import KeywordExtractor
+from unittest.mock import patch
+from app.keywords import KeywordExtractor, fold, required_literal
 from app.models import Event
 
 
@@ -105,6 +108,61 @@ class TestKeywordExtractor(unittest.TestCase):
 
         self.assertIn("AI", keywords)
         self.assertNotIn("生成AI", keywords)
+
+
+    def test_extract_reuses_the_result_for_unchanged_text(self):
+        event = make_event(title="Python もくもく会")
+        with patch.object(self.extractor, "_extract",
+                          wraps=self.extractor._extract) as extract:
+            first = self.extractor.extract(event)
+            first.append("changed by the caller")
+            second = self.extractor.extract(event)
+            event.description = "AWS"
+            third = self.extractor.extract(event)
+
+        self.assertEqual(second, ["Python", "もくもく会"])
+        self.assertIn("AWS", third)
+        self.assertEqual(extract.call_count, 2)
+
+    def test_memo_is_bounded(self):
+        with patch("app.keywords.MEMO_MAX_ENTRIES", 3):
+            for i in range(10):
+                self.extractor.extract(make_event(title=f"Python #{i}"))
+
+        self.assertLessEqual(len(self.extractor._memo), 3)
+
+
+class TestRequiredLiteral(unittest.TestCase):
+    def test_literal_of_pattern(self):
+        for pattern, expected in {
+            "python": "python",
+            "(?<![a-zA-Z0-9])AI(?![a-zA-Z0-9])": "ai",
+            r"node\.?js": "node",
+            r"chat\s*gpt": "chat",
+            "データ分析": "データ分析",
+            r"power\s*(?:platform|apps)": "power",
+            # nothing that every match contains
+            "foo|bar": "",
+            "(?:foo)?": "",
+            "[ab]": "",
+            # case variants that fold() doesn't cover
+            "σ": "",
+        }.items():
+            with self.subTest(pattern=pattern):
+                self.assertEqual(required_literal(pattern), expected)
+
+    def test_every_dictionary_pattern_has_a_literal(self):
+        # Without one, the pattern runs against every description.
+        for keyword, patterns in KeywordExtractor().rules:
+            for literal, pattern in patterns:
+                with self.subTest(keyword=keyword, pattern=pattern.pattern):
+                    self.assertNotEqual(literal, "")
+
+    def test_fold_covers_every_case_variant_of_ascii(self):
+        characters = "".join(map(chr, range(sys.maxunicode + 1)))
+        for letter in "abcdefghijklmnopqrstuvwxyz":
+            for variant in re.findall(letter, characters, re.IGNORECASE):
+                self.assertEqual(fold(variant), letter)
 
 
 class TestEventKeywords(unittest.TestCase):
