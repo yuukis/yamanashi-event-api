@@ -67,27 +67,15 @@ README にある `uvicorn` だけで動かす方法は、キャッシュがな�
 動作には影響しませんが、公開する前に見直してください。
 
 - `README.md`：名前、公開 URL、バッジ、連絡先、謝辞
-- `docs/index.html`：GitHub Pages 用の API 仕様書。使わなければ削除します。使う場合は、設定を変えた後に作り直します（下記）
 
-GitHub Actions は、必要な Secret を登録しなければ、テストだけが動きます。Docker Hub への公開（`dockerhub.yml`）と AWS へのデプロイ（`aws-deploy.yml`）は、自動でスキップされます。Docker Hub に公開する場合は、Secret に `DOCKERHUB_USERNAME` と `DOCKERHUB_TOKEN` を登録してください。イメージ名は `<ユーザー名>/<リポジトリ名>` になります。
+GitHub Actions は、必要な設定をしなければ、テストだけが動きます。Docker Hub への公開（`dockerhub.yml`）と AWS へのデプロイ（`aws-deploy.yml`）は、自動でスキップされます。Docker Hub に公開する場合は、Secret に `DOCKERHUB_USERNAME` と `DOCKERHUB_TOKEN` を登録してください。イメージ名は `<ユーザー名>/<リポジトリ名>` になります。
 
-`docs/index.html` は、依存パッケージをインストールした環境で、次のように作り直します。
+API 仕様書は、`docs.yml` が GitHub Pages に公開します。使う場合は、リポジトリの Settings > Pages で Source を「GitHub Actions」にして、Actions の画面から `Docs` を一度実行してください。その後は、`main` の `app/` を変更するたびに自動で更新されます。設定しなければスキップされます。
+
+手元で確認する場合は、依存パッケージをインストールした環境で次を実行し、`site/index.html` をブラウザで開きます。
 
 ```sh
-python - <<'PY'
-import json, re
-from app.main import app
-
-path = "docs/index.html"
-html = open(path, encoding="utf-8").read()
-spec = app.openapi()
-start = html.index("var spec = ") + len("var spec = ")
-_, length = json.JSONDecoder().raw_decode(html[start:])
-html = html[:start] + json.dumps(spec) + html[start + length:]
-title = spec["info"]["title"]
-html = re.sub(r"<title>.*?</title>", lambda _: f"<title>{title} - ReDoc</title>", html)
-open(path, "w", encoding="utf-8").write(html)
-PY
+python -m scripts.export_docs
 ```
 
 ## 5. テスト
