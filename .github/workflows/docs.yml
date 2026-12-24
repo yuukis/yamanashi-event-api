@@ -29,7 +29,23 @@ jobs:
       - name: Check the GitHub Pages source
         id: pages
         run: |
-          build_type=$(gh api "repos/${GITHUB_REPOSITORY}/pages" --jq .build_type) || build_type=""
+          # Only a 404 means Pages is off. Any other error must not pass as a
+          # skip, or the published document would silently go stale.
+          for attempt in 1 2 3; do
+            if build_type=$(gh api "repos/${GITHUB_REPOSITORY}/pages" --jq .build_type 2>error.txt); then
+              break
+            fi
+            build_type=""
+            cat error.txt >&2
+            if grep -q 'HTTP 404' error.txt; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then
+              echo "::error::Could not read the GitHub Pages settings."
+              exit 1
+            fi
+            sleep 5
+          done
 
           if [ "$build_type" = workflow ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
