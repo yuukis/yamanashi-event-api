@@ -221,7 +221,7 @@ async def read_events_upcoming(
          operation_id="get_event",
          summary="Get a single event",
          responses={404: {"description": "Event not found"},
-                    503: {"description": "No connpass snapshot"}})
+                    503: {"description": "Snapshots not available"}})
 async def read_event(
     response: Response,
     uid: str,
@@ -229,19 +229,17 @@ async def read_event(
     if_modified_since: str = Header(None)
 ):
     """Finds the event whenever it takes place, including cancelled ones."""
-    # Without a snapshot this would page through connpass's full history,
-    # which its request limits don't allow.
-    if service.connpass_snapshot is None:
-        raise HTTPException(status_code=503,
-                            detail="CONNPASS_SNAPSHOT is not configured")
+    # Without the snapshots this would page through connpass's full history,
+    # which its request limits don't allow, and fail when any feed is down.
+    if service.snapshot_version() is None:
+        raise HTTPException(
+            status_code=503,
+            detail="CONNPASS_SNAPSHOT and FEEDS_SNAPSHOT are not configured")
 
     events = []
     # A blank uid would mean "no filter" to get_events().
     if uid.strip():
-        ym = year_month_range(service.MIN_EVENT_YEAR, 1,
-                              service.MAX_EVENT_YEAR, 12)
-        events, last_modified = service.get_events(
-            {"ym": ym, "keyword": None, "uid": uid})
+        events, last_modified = service.get_events({"uid": uid})
     if not events:
         raise HTTPException(status_code=404, detail=f"Event '{uid}' not found")
 

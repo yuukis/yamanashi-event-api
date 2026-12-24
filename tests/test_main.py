@@ -2423,10 +2423,11 @@ def test_refresh_archive_indexes_resets_memoized_group_keys():
 
 @patch("app.service.request_events",
        side_effect=AssertionError("upstream query"))
-def test_read_event_requires_a_snapshot(request_events):
+def test_read_event_requires_the_snapshots(request_events):
     response = client.get("/events/event_1@connpass.com")
     assert response.status_code == 503
-    assert response.json() == {"detail": "CONNPASS_SNAPSHOT is not configured"}
+    assert response.json() == {
+        "detail": "CONNPASS_SNAPSHOT and FEEDS_SNAPSHOT are not configured"}
 
 
 def test_legacy_routes_removed():

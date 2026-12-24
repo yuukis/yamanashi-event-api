@@ -369,6 +369,30 @@ def test_event_by_uid_with_fields(s3, upstream):
                                "title": "Event 1"}
 
 
+@pytest.mark.parametrize("started_at", ["2008-05-01T10:00:00+09:00",
+                                        "2041-05-01T10:00:00+09:00"])
+def test_event_by_uid_in_any_year(s3, upstream, started_at):
+    upstream.content[ARCHIVE_URL] = json.dumps({"events": [
+        {"uid": "far@archive", "title": "t",
+         "event_url": "https://example.com/far", "open_status": "close",
+         "updated_at": started_at, "started_at": started_at,
+         "ended_at": started_at}], "communities": []}).encode()
+    save_events_for_lookup()
+    with fresh_process():
+        response = client.get("/events/far@archive")
+    assert response.status_code == 200
+    assert response.json()["started_at"] == started_at
+
+
+@pytest.mark.parametrize("missing", ["connpass_snapshot", "feeds_snapshot"])
+def test_event_by_uid_requires_both_snapshots(s3, upstream, missing):
+    save_events_for_lookup()
+    with fresh_process(), patch.object(service, missing, None), \
+            patch("requests.get", side_effect=AssertionError("upstream call")):
+        response = client.get("/events/event_1@connpass.com")
+    assert response.status_code == 503
+
+
 def test_event_by_uid_before_the_first_sync(s3, upstream):
     do_sync()
     with fresh_process():
