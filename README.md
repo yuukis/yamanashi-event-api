@@ -103,6 +103,12 @@ server) or [AWS での運用](docs/aws.ja.md) (Lambda).
     curl http://localhost:8000/events/range/from/2023/12/to/2024/02
     ```
 
+* Get a single event by its `uid`, whenever it takes place
+
+    ```sh
+    curl http://localhost:8000/events/event_415940@connpass.com
+    ```
+
 * Get events by keyword
 
     ```sh

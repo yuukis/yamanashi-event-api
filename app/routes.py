@@ -215,6 +215,33 @@ async def read_events_upcoming(
                                fields, if_modified_since)
 
 
+# Must stay below the other /events/... routes with a single segment, which
+# it would match as well.
+@app.get("/events/{uid}", response_model=Event,
+         operation_id="get_event",
+         summary="Get a single event",
+         responses={404: {"description": "Event not found"}})
+async def read_event(
+    response: Response,
+    uid: str,
+    fields: str = None,
+    if_modified_since: str = Header(None)
+):
+    """Finds the event whenever it takes place, including cancelled ones."""
+    events = []
+    # A blank uid would mean "no filter" to get_events().
+    if uid.strip():
+        ym = year_month_range(service.MIN_EVENT_YEAR, 1,
+                              service.MAX_EVENT_YEAR, 12)
+        events, last_modified = service.get_events(
+            {"ym": ym, "keyword": None, "uid": uid})
+    if not events:
+        raise HTTPException(status_code=404, detail=f"Event '{uid}' not found")
+
+    return build_item_response(response, events[0], Event, last_modified,
+                               fields, if_modified_since)
+
+
 def year_month_range(from_year: int, from_month: int,
                      to_year: int, to_month: int) -> List[str]:
     ym = []
@@ -318,6 +345,25 @@ def build_list_response(response: Response, items, model, last_modified,
     return JSONResponse(content=filtered, headers=headers)
 
 
+def build_item_response(response: Response, item, model, last_modified,
+                        fields: str = None, if_modified_since: str = None):
+    """Like build_list_response(), for a single item."""
+    headers = {"Cache-Control": LIST_CACHE_CONTROL}
+    if last_modified is not None:
+        headers["Last-Modified"] = format_last_modified(last_modified)
+
+    if is_not_modified(if_modified_since, last_modified):
+        return Response(status_code=304, headers=headers)
+
+    filtered = filter_model_fields([item], model, fields)
+    if filtered is None:
+        for key, value in headers.items():
+            response.headers[key] = value
+        return item
+
+    return JSONResponse(content=filtered[0], headers=headers)
+
+
 @app.get("/groups", response_model=List[Group],
          operation_id="list_groups",
          summary="List community groups")
@@ -349,20 +395,8 @@ async def read_group(
         raise HTTPException(status_code=404,
                             detail=f"Group '{group_key}' not found")
 
-    headers = {"Cache-Control": LIST_CACHE_CONTROL}
-    if last_modified is not None:
-        headers["Last-Modified"] = format_last_modified(last_modified)
-
-    if is_not_modified(if_modified_since, last_modified):
-        return Response(status_code=304, headers=headers)
-
-    filtered = filter_model_fields([group], Group, fields)
-    if filtered is None:
-        for key, value in headers.items():
-            response.headers[key] = value
-        return group
-
-    return JSONResponse(content=filtered[0], headers=headers)
+    return build_item_response(response, group, Group, last_modified,
+                               fields, if_modified_since)
 
 
 @app.get("/groups/{group_key}/events", response_model=List[Event],

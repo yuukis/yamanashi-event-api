@@ -2421,6 +2421,9 @@ def test_refresh_archive_indexes_resets_memoized_group_keys():
     assert service._archive_group_keys is None
 
 
+@patch("app.service.ConnpassEventRequest", MockConnpassEventRequest)
+@patch("app.service.IcalEventRequest", MockICalEventRequest)
+@patch("app.service.cache", EventRequestCache(prefix="test_legacy_routes_"))
 def test_legacy_routes_removed():
     schema = client.get("/openapi.json").json()
     legacy = [
