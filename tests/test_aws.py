@@ -332,6 +332,116 @@ def test_snapshot_cache_is_bounded(s3, upstream):
             assert len(service._snapshot_cache[1]) <= 3
 
 
+def save_events_for_lookup():
+    save_connpass(raw_event(1, "2016-08-31T19:00:00+09:00")
+                  | {"open_status": "cancelled"},
+                  raw_event(2, "2026-12-06T19:00:00+09:00"))
+    do_sync()
+
+
+@pytest.mark.parametrize("path, uid, status", [
+    ("event_1@connpass.com", "event_1@connpass.com", "cancelled"),
+    ("event_2%40connpass.com", "event_2@connpass.com", "open"),
+    ("ical-1", "ical-1", None),
+])
+def test_event_by_uid(s3, upstream, path, uid, status):
+    save_events_for_lookup()
+    with fresh_process():
+        response = client.get(f"/events/{path}",
+                              headers={"Origin": "https://example.com"})
+        listed = client.get("/events/range/from/2010/1/to/2040/12",
+                            params={"uid": uid})
+    assert response.status_code == 200
+    assert response.json()["uid"] == uid
+    assert [response.json()] == listed.json()
+    assert status is None or response.json()["open_status"] == status
+    assert response.headers["access-control-allow-origin"] == \
+        "https://example.com"
+    assert response.headers["cache-control"] == "public, no-cache"
+
+
+def test_event_by_uid_with_fields(s3, upstream):
+    save_events_for_lookup()
+    with fresh_process():
+        response = client.get("/events/event_1@connpass.com",
+                              params={"fields": "uid,title"})
+    assert response.json() == {"uid": "event_1@connpass.com",
+                               "title": "Event 1"}
+
+
+@pytest.mark.parametrize("started_at", ["2008-05-01T10:00:00+09:00",
+                                        "2041-05-01T10:00:00+09:00"])
+def test_event_by_uid_in_any_year(s3, upstream, started_at):
+    upstream.content[ARCHIVE_URL] = json.dumps({"events": [
+        {"uid": "far@archive", "title": "t",
+         "event_url": "https://example.com/far", "open_status": "close",
+         "updated_at": started_at, "started_at": started_at,
+         "ended_at": started_at}], "communities": []}).encode()
+    save_events_for_lookup()
+    with fresh_process():
+        response = client.get("/events/far@archive")
+    assert response.status_code == 200
+    assert response.json()["started_at"] == started_at
+
+
+@pytest.mark.parametrize("missing", ["connpass_snapshot", "feeds_snapshot"])
+def test_event_by_uid_requires_both_snapshots(s3, upstream, missing):
+    save_events_for_lookup()
+    with fresh_process(), patch.object(service, missing, None), \
+            patch("requests.get", side_effect=AssertionError("upstream call")):
+        response = client.get("/events/event_1@connpass.com")
+    assert response.status_code == 503
+
+
+def test_event_by_uid_before_the_first_sync(s3, upstream):
+    do_sync()
+    with fresh_process():
+        assert client.get("/events/event_1@connpass.com").status_code == 503
+
+
+def test_event_by_uid_not_modified(s3, upstream):
+    save_events_for_lookup()
+    with fresh_process():
+        first = client.get("/events/event_1@connpass.com")
+        second = client.get("/events/event_1@connpass.com", headers={
+            "If-Modified-Since": first.headers["last-modified"]})
+    assert second.status_code == 304
+
+
+@pytest.mark.parametrize("uid", ["event_9@connpass.com", "%20", "today"])
+def test_event_by_uid_not_found(s3, upstream, uid):
+    save_events_for_lookup()
+    with fresh_process():
+        response = client.get(f"/events/{uid}",
+                              headers={"Origin": "https://example.com"})
+    assert response.status_code == 404
+    assert response.headers["access-control-allow-origin"] == \
+        "https://example.com"
+
+
+def test_uid_lookup_extracts_keywords_only_for_the_match(s3, upstream):
+    save_events_for_lookup()
+    extractor = service.keyword_extractor
+    with fresh_process(), patch.object(extractor, "extract",
+                                       wraps=extractor.extract) as extract:
+        client.get("/events/event_9@connpass.com")
+        assert extract.call_count == 0
+        client.get("/events/event_1@connpass.com")
+        assert extract.call_count == 1
+
+
+def test_uid_lookups_keep_the_cached_lists(s3, upstream):
+    save_events_for_lookup()
+    with fresh_process(), patch("app.service.SNAPSHOT_CACHE_MAX_ENTRIES", 3):
+        client.get(PATH)
+        for i in range(10):
+            client.get(f"/events/event_{i}@connpass.com")
+            client.get(PATH, params={"uid": f"event_{i}@connpass.com"})
+        with patch("app.service.request_events",
+                   side_effect=AssertionError("not cached")):
+            assert len(uids(client.get(PATH))) == 2
+
+
 def test_archive_refresh_reaches_other_processes(s3, upstream):
     save_connpass()
     do_sync()
@@ -390,7 +500,7 @@ def test_mcp_works_without_a_session():
     # Including for clients still holding a session from another process.
     for headers in ({}, {"Mcp-Session-Id": "0" * 32}):
         response = mcp("tools/list", headers=headers)
-        assert len(response.json()["result"]["tools"]) == 12
+        assert len(response.json()["result"]["tools"]) == 13
 
 
 def test_mcp_tool_call(s3, upstream):

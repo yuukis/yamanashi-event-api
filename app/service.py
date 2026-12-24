@@ -122,6 +122,11 @@ def get_events(params,
     params = normalize_event_params(params)
 
     version = snapshot_version()
+    if version is not None and params["uid"] is not None:
+        # Cheap to look up, and there are any number of uids: caching them
+        # would push the event lists out of the bounded cache.
+        return request_events(params)
+
     if version is not None:
         entries = get_snapshot_cache(version)
         events, last_modified = get_events_from_cache(entries, params)
@@ -273,6 +278,10 @@ def request_events(params, cache_ttl: int = None,
         raise HTTPException(status_code=e.status_code, detail=e.message)
 
     events = Event.distinct_by_uid(events)
+    # Before the keyword extraction below, which takes seconds for the full
+    # history and blocks every other request meanwhile.
+    if uid is not None:
+        events = [ev for ev in events if ev.uid == uid]
     events.sort(key=lambda x: x.started_at, reverse=False)
 
     # Archive events inherit their own keywords; extract for the rest
@@ -282,9 +291,6 @@ def request_events(params, cache_ttl: int = None,
 
     if keyword is not None:
         events = [ev for ev in events if ev.contains_keyword(keyword)]
-
-    if uid is not None:
-        events = [ev for ev in events if ev.uid == uid]
 
     return events, last_modified
 
