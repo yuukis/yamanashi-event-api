@@ -476,7 +476,9 @@ def get_full_history(
     Shared by /summary/events and /summary/groups so both hit the same
     get_events() cache entry. Excludes prefecture-wide (unregistered/
     one-off) events by design -- both endpoints report known-community
-    activity only.
+    activity only. Cancelled events are left out too, so the counts match
+    what clients list; they still count towards last_modified, so a
+    cancellation invalidates clients' cached copies.
 
     Returns (events, groups, from_year, to_year, last_modified)."""
     from_year = MIN_EVENT_YEAR
@@ -487,6 +489,7 @@ def get_full_history(
         {"ym": ym, "keyword": None, "include_prefecture": False}, background_tasks,
         ex=3600*24*7,  # 7 days
         cache_ttl=3600*24)  # 24 hours
+    events = [ev for ev in events if ev.open_status != "cancelled"]
     groups, groups_last_modified = get_groups({}, background_tasks)
 
     if groups_last_modified is not None:

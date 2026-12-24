@@ -1244,13 +1244,52 @@ def test_read_groups_summary(mock_get_groups_from_icalendar):
         ["yamanashi-web", "soracomug-yamanashi", "Key"]
 
 
-def _make_summary_event(uid, group_key, started_at):
+def _make_summary_event(uid, group_key, started_at, open_status="open"):
     return Event.from_json({
         "uid": uid, "title": "Event", "event_url": "https://example.com",
         "started_at": started_at, "ended_at": started_at,
-        "updated_at": started_at, "open_status": "open",
+        "updated_at": started_at, "open_status": open_status,
         "group_key": group_key,
     })
+
+
+@patch("app.service.get_groups")
+@patch("app.service.get_events")
+def test_summaries_exclude_cancelled_events(mock_get_events, mock_get_groups):
+    last_modified = datetime(2024, 1, 1, tzinfo=timezone.utc)
+    mock_get_events.return_value = ([
+        _make_summary_event("uid1", "mixed", "2019-05-01T00:00:00+09:00", "cancelled"),
+        _make_summary_event("uid2", "mixed", "2020-05-01T00:00:00+09:00", "close"),
+        _make_summary_event("uid3", "mixed", "2020-05-02T00:00:00+09:00", "cancelled"),
+        _make_summary_event("uid4", "all-cancelled", "2020-05-03T00:00:00+09:00",
+                            "cancelled"),
+    ], last_modified)
+    mock_get_groups.return_value = (Group.from_json([
+        {"key": "mixed", "title": "Mixed"},
+        {"key": "all-cancelled", "title": "All cancelled"},
+    ]), None)
+
+    response = client.get("/summary/events")
+    assert response.status_code == 200
+    # Cancelled events still drive Last-Modified, so clients revalidate.
+    assert response.headers["Last-Modified"] == format_datetime(last_modified, usegmt=True)
+    data = response.json()
+    years = {y["year"]: y for y in data["years"]}
+    assert years[2019]["event_count"] == 0
+    assert years[2019]["groups"] == []
+    assert years[2020]["event_count"] == 1
+    assert [(g["key"], g["event_count"]) for g in years[2020]["groups"]] == [("mixed", 1)]
+    heatmap = {h["period"]: h["count"] for h in data["heatmap"]}
+    assert heatmap["2019-05"] == 0
+    assert heatmap["2020-05"] == 1
+
+    groups = {g["key"]: g for g in client.get("/summary/groups").json()["groups"]}
+    assert groups["mixed"]["start_year"] == 2020
+    assert groups["mixed"]["years"][0] == {"year": 2020, "event_count": 1}
+    assert groups["all-cancelled"]["start_year"] is None
+    assert groups["all-cancelled"]["years"] == []
+
+    assert client.get("/summary/groups/mixed").json() == groups["mixed"]
 
 
 @patch("app.service.get_full_history")
