@@ -175,7 +175,7 @@ You can also try it with
 (`npx @modelcontextprotocol/inspector`, Transport Type `Streamable HTTP`,
 URL `http://localhost:8000/mcp`).
 
-## Event Keywords
+## Keywords
 
 Each event includes a `keywords` field with up to 5 normalized keywords
 (e.g. `Python`, `AWS`, `もくもく会`, `初心者歓迎`), so clients can filter
@@ -195,6 +195,12 @@ external API). Add new keywords by editing that file.
 Archive events inherit their own `keywords` field if present; otherwise
 they're extracted the same way. The `keyword` query parameter matches
 extracted keywords too.
+
+Each community in `/groups` and `/groups/{group_key}` has a `keywords` field
+as well, extracted with the same dictionary from its own title, subtitle,
+description and key. The events it has held are not taken into account. It is
+an empty array if nothing matches, and archive communities can bring their own
+`keywords` too.
 
 ## Configuration
 

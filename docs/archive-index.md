@@ -74,7 +74,8 @@ The top-level `events` array is converted to `Event`. The top-level
       "member_users_count": null,
       "ical_url": null,
       "archive_source": "yamanashi-event-archive",
-      "archive_url": "https://github.com/yuukis/yamanashi-event-archive"
+      "archive_url": "https://github.com/yuukis/yamanashi-event-archive",
+      "keywords": ["Web制作"]
     }
   ],
   "events": [
@@ -107,10 +108,12 @@ The top-level `events` array is converted to `Event`. The top-level
 }
 ```
 
-`keywords` is optional. When present, the API returns it as is (up to 5
-normalized keywords are recommended). When absent, the API extracts keywords
-from the event title, catch, hash tag and description using its own keyword
-dictionary (`app/keywords.yaml`).
+`keywords` is optional for both events and communities. When present, the API
+returns it as is (up to 5 normalized keywords are recommended). When absent or
+empty, the API extracts keywords using its own keyword dictionary
+(`app/keywords.yaml`): for an event from its title, catch, hash tag,
+description and group, for a community from its title, subtitle, description
+and key.
 
 `uid` should follow the same shape as connpass events:
 

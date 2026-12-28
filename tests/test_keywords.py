@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 from app.keywords import KeywordExtractor, fold, required_literal
 from app.keywords import strip_tags
-from app.models import Event
+from app.models import Event, Group
 
 
 def make_event(title="", catch=None, hash_tag=None, description=None,
@@ -111,6 +111,20 @@ class TestKeywordExtractor(unittest.TestCase):
         self.assertIn("AI", keywords)
         self.assertNotIn("生成AI", keywords)
 
+
+    def test_extract_from_group_uses_its_own_texts(self):
+        for field, value in [("title", "Python Club"),
+                             ("sub_title", "Pythonの勉強会"),
+                             ("description", "<p>Pythonを学ぶ</p>"),
+                             ("key", "python-club")]:
+            group = Group.from_json({"key": "k", "title": "t", field: value})
+            with self.subTest(field=field):
+                self.assertIn("Python",
+                              self.extractor.extract_from_group(group))
+
+    def test_extract_from_group_returns_empty_list_when_no_match(self):
+        group = Group.from_json({"key": "k", "title": "t"})
+        self.assertEqual(self.extractor.extract_from_group(group), [])
 
     def test_extract_reuses_the_result_for_unchanged_text(self):
         event = make_event(title="Python もくもく会")

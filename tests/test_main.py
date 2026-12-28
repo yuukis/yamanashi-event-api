@@ -1662,6 +1662,30 @@ def test_get_groups_without_background_tasks(mock_get_groups_from_icalendar):
     assert len(groups) > 0
 
 
+def _request_groups_for_keywords(params):
+    return Group.from_json([
+        {"key": "jaws", "title": "JAWS-UG", "description": "AWSの勉強会"},
+        {"key": "own", "title": "Python Club", "keywords": ["Ruby"]},
+        {"key": "empty", "title": "Python Club", "keywords": []},
+        {"key": "none", "title": "t"},
+    ]), datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+
+@patch("app.service.request_groups", side_effect=_request_groups_for_keywords)
+@patch("app.service.cache", EventRequestCache(prefix="test_group_keywords_"))
+def test_read_groups_keywords(mock_request_groups):
+    # The second request is answered from the cache filled by the first.
+    for _ in range(2):
+        response = client.get("/groups?fields=key,keywords")
+        keywords = {g["key"]: g["keywords"] for g in response.json()}
+        assert "AWS" in keywords["jaws"]
+        assert keywords["own"] == ["Ruby"]
+        assert keywords["empty"] == ["Python"]
+        assert keywords["none"] == []
+
+    assert client.get("/groups/none").json()["keywords"] == []
+
+
 @patch("app.service.request_events")
 @patch("app.service.cache", EventRequestCache(prefix="test_fetch_events_swallow_"))
 def test_fetch_events_swallows_upstream_failure(mock_request_events):
@@ -1954,6 +1978,12 @@ def test_merge_duplicate_groups_backfills_null_fields_without_overwriting():
     assert result.description == "Desc B"
     assert result.archive_source == "src"
     assert result.archive_url == "https://archive"
+
+
+def test_merge_duplicate_groups_backfills_archive_keywords():
+    merged = merge_duplicate_groups([
+        _make_group("k", title="A"), _make_group("k", keywords=["Python"])])
+    assert merged[0].keywords == ["Python"]
 
 
 def test_merge_duplicate_groups_is_noop_for_unique_keys():
