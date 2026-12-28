@@ -122,6 +122,14 @@ class TestKeywordExtractor(unittest.TestCase):
                 self.assertIn("Python",
                               self.extractor.extract_from_group(group))
 
+    def test_extract_from_group_accepts_non_string_texts(self):
+        for field in ("key", "title", "sub_title", "description"):
+            group = Group.from_json(
+                {"key": "python", "title": "Python", field: 2026})
+            with self.subTest(field=field):
+                self.assertEqual(self.extractor.extract_from_group(group),
+                                 ["Python"])
+
     def test_extract_from_group_returns_empty_list_when_no_match(self):
         group = Group.from_json({"key": "k", "title": "t"})
         self.assertEqual(self.extractor.extract_from_group(group), [])

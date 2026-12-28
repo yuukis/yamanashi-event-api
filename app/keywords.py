@@ -82,8 +82,11 @@ class KeywordExtractor:
 
     def extract_from_group(self, group, max_keywords=MAX_KEYWORDS):
         """Uses only what the group says about itself, not its events."""
-        texts = (group.title or "", group.sub_title or "", "",
-                 group.key or "", group.description or "")
+        # Archives and config.yaml may hold numbers, e.g. an unquoted name.
+        # One such group must not make every request for groups fail.
+        texts = tuple("" if text is None else str(text)
+                      for text in (group.title, group.sub_title, None,
+                                   group.key, group.description))
         return self._extract_memoized(texts, max_keywords)
 
     def _extract_memoized(self, texts, max_keywords):
