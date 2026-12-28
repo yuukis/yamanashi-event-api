@@ -77,9 +77,20 @@ class KeywordExtractor:
         hash_tag = event.hash_tag or ""
         group = f"{event.group_key or ''} {event.group_name or ''}"
         description = getattr(event, "description", None) or ""
+        return self._extract_memoized(
+            (title, catch, hash_tag, group, description), max_keywords)
 
+    def extract_from_group(self, group, max_keywords=MAX_KEYWORDS):
+        """Uses only what the group says about itself, not its events."""
+        # Archives and config.yaml may hold numbers, e.g. an unquoted name.
+        # One such group must not make every request for groups fail.
+        texts = tuple("" if text is None else str(text)
+                      for text in (group.title, group.sub_title, None,
+                                   group.key, group.description))
+        return self._extract_memoized(texts, max_keywords)
+
+    def _extract_memoized(self, texts, max_keywords):
         # Keyed by a digest, so that the memo doesn't keep the texts alive.
-        texts = (title, catch, hash_tag, group, description)
         key = hashlib.blake2b(repr((texts, max_keywords)).encode(),
                               digest_size=16).digest()
         keywords = self._memo.get(key)

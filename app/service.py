@@ -428,7 +428,8 @@ def get_groups(params,
     last_modified = None
 
     if snapshot_version() is not None:
-        return request_groups(params)
+        groups, last_modified = request_groups(params)
+        return with_keywords(groups), last_modified
 
     groups, last_modified = get_groups_from_cache(cache, params)
 
@@ -438,7 +439,17 @@ def get_groups(params,
     if background_tasks is not None:
         background_tasks.add_task(fetch_groups, params)
 
-    return groups, last_modified
+    return with_keywords(groups), last_modified
+
+
+def with_keywords(groups: List[Group]) -> List[Group]:
+    """Fill in the keywords of the groups that don't bring their own.
+
+    Runs on merged groups, so texts backfilled from an archive count too."""
+    for group in groups:
+        if group.keywords is None:
+            group.keywords = keyword_extractor.extract_from_group(group)
+    return groups
 
 
 def get_full_history(
