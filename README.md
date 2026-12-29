@@ -218,8 +218,7 @@ with every package pinned and hashed. Don't edit them by hand: edit
 3.14.
 
 ```sh
-pip install --upgrade pip pip-tools
-export PIP_UPLOADED_PRIOR_TO=P7D
+pip install pip-tools
 pip-compile --generate-hashes --strip-extras requirements.in
 pip-compile --generate-hashes --strip-extras requirements-dev.in
 pip-compile --generate-hashes --strip-extras --allow-unsafe requirements-deploy.in
@@ -228,15 +227,9 @@ pip-compile --generate-hashes --strip-extras --allow-unsafe requirements-deploy.
 To upgrade everything to the latest versions, add `--upgrade` to each
 command; to upgrade one package, add `--upgrade-package <name>`.
 
-`PIP_UPLOADED_PRIOR_TO=P7D` leaves out versions released in the last 7 days,
-so that a hijacked release has time to be found and pulled. Older versions of
-pip silently ignore it, so upgrade pip first. Unset it only to take an urgent
-security fix.
-
 Dependabot (`.github/dependabot.yml`) also opens these upgrades as pull
 requests: a weekly PR grouping all minor and patch updates, a separate PR
-for each major update, and a monthly PR for GitHub Actions. These also wait
-7 days after a release, except for security updates.
+for each major update, and a monthly PR for GitHub Actions.
 
 ## Releasing
 
