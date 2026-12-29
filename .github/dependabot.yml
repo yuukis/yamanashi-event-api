@@ -1,7 +1,7 @@
 version: 2
 updates:
   # Python packages. Dependabot regenerates the pip-compile lock files
-  # (requirements.txt / requirements-dev.txt) from the *.in files.
+  # (requirements*.txt) from the *.in files.
   # An upper bound in a *.in file does not stop it: for a new major
   # version it widens the bound (e.g. mcp<2.0.0 -> mcp<3.0.0), so pins
   # that must hold are listed under ignore as well.
@@ -12,6 +12,10 @@ updates:
       day: "monday"
       time: "09:00"
       timezone: "Asia/Tokyo"
+    # Skip versions released in the last 7 days, so that a hijacked release
+    # has time to be found and pulled. Does not apply to security updates.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     ignore:
       # fastapi-mcp 0.4.0 breaks with mcp 2.x (Server() signature
@@ -27,12 +31,15 @@ updates:
           - "minor"
           - "patch"
 
-  # Actions used in .github/workflows
+  # Actions used in .github/workflows, pinned to commit SHAs because a tag
+  # can be moved. Dependabot updates the SHA and the version comment.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "monthly"
       timezone: "Asia/Tokyo"
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         patterns:
