@@ -192,6 +192,13 @@ Keywords are extracted from the title, catch, hash tag, description and
 group info using the regex-based dictionary in `app/keywords.yaml` (no
 external API). Add new keywords by editing that file.
 
+`GET /keywords/aliases` lists keywords with alternative spellings. Clients
+can fetch it once when opening the search page. For example, the entry
+`{"keyword": "CoderDojo", "aliases": ["コーダー道場"]}` lets a search for
+either spelling match the other. The extractor also matches each alias
+literally. Keep broader terms such as `小学生` under `patterns` so they
+help classify events without appearing as synonyms.
+
 Archive events inherit their own `keywords` field if present; otherwise
 they're extracted the same way. The `keyword` query parameter matches
 extracted keywords too.

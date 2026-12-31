@@ -4,7 +4,7 @@ from fastapi.responses import RedirectResponse, Response, JSONResponse
 from fastapi_mcp import FastApiMCP
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from . import service
-from .models import Event, Group
+from .models import Event, Group, KeywordAliases
 from .models import GroupActivity, YearSummary, HeatmapBucket, EventsSummary
 from .models import GroupYearlyActivity, GroupSummary, GroupsSummary
 import hmac
@@ -367,6 +367,14 @@ def build_item_response(response: Response, item, model, last_modified,
         return item
 
     return JSONResponse(content=filtered[0], headers=headers)
+
+
+@app.get("/keywords/aliases", response_model=List[KeywordAliases],
+         operation_id="list_keyword_aliases",
+         summary="List alternative spellings for keyword search")
+async def read_keyword_aliases():
+    return [KeywordAliases(keyword, aliases)
+            for keyword, aliases in service.keyword_extractor.aliases.items()]
 
 
 @app.get("/groups", response_model=List[Group],

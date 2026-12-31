@@ -64,10 +64,17 @@ class KeywordExtractor:
             config = yaml.safe_load(yml)
 
         self.rules = []
+        self.aliases = {}
         for item in config.get("keywords", []):
+            aliases = item.get("aliases", [])
+            if aliases:
+                self.aliases[item["keyword"]] = aliases
+            # Count each pattern once, even if a spelling was already listed.
+            expressions = dict.fromkeys(item["patterns"] +
+                                        [re.escape(a) for a in aliases])
             patterns = [(required_literal(pattern),
                          re.compile(pattern, re.IGNORECASE))
-                        for pattern in item["patterns"]]
+                        for pattern in expressions]
             self.rules.append((item["keyword"], patterns))
         self._memo = {}
 

@@ -43,6 +43,26 @@ class TestKeywordExtractor(unittest.TestCase):
         self.assertIn("WordPress", keywords)
         self.assertIn("初心者歓迎", keywords)
 
+    def test_coderdojo_spellings_keep_education_tags(self):
+        for title in ("CoderDojo", "コーダー道場甲府"):
+            with self.subTest(title=title):
+                keywords = self.extractor.extract(make_event(title=title))
+                self.assertIn("CoderDojo", keywords)
+                self.assertIn("子ども向け", keywords)
+                self.assertIn("プログラミング教育", keywords)
+
+    def test_aliases_are_literal_and_do_not_add_duplicate_scores(self):
+        with patch("app.keywords.yaml.safe_load", return_value={"keywords": [
+            {"keyword": "CPP", "aliases": ["C++", "シープラスプラス"],
+             "patterns": ["cpp", r"C\+\+"]},
+            {"keyword": "Basic", "patterns": ["basic"]},
+        ]}):
+            extractor = KeywordExtractor()
+        self.assertEqual(extractor.extract(make_event(title="C")), [])
+        self.assertEqual(extractor.extract(make_event(title="シープラスプラス")), ["CPP"])
+        self.assertEqual(extractor.extract(make_event(title="C++ Basic")),
+                         ["Basic", "CPP"])
+
     def test_extract_is_case_insensitive(self):
         event = make_event(title="WORDPRESS meetup")
         keywords = self.extractor.extract(event)

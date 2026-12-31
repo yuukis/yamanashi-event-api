@@ -4,6 +4,12 @@ from datetime import datetime
 
 
 @dataclass
+class KeywordAliases:
+    keyword: str
+    aliases: List[str]
+
+
+@dataclass
 class Event:
     uid: str
     event_id: Optional[int]
