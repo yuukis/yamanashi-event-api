@@ -2,6 +2,7 @@
 #
 # keywords:
 #   - keyword: canonical keyword returned in API responses
+#     aliases: optional literal spellings for search and keyword extraction
 #     patterns: case-insensitive regular expressions matched against
 #               event title, catch, hash_tag, description and
 #               group key / group name
@@ -17,9 +18,11 @@
 keywords:
   # --- programming languages ---
   - keyword: Python
-    patterns: ['python', 'パイソン', 'pycon', '\.py(?![a-zA-Z0-9])']
+    aliases: ['パイソン']
+    patterns: ['python', 'pycon', '\.py(?![a-zA-Z0-9])']
   - keyword: JavaScript
-    patterns: ['javascript', 'ジャバスクリプト', 'node\.?js']
+    aliases: ['ジャバスクリプト']
+    patterns: ['javascript', 'node\.?js']
   - keyword: TypeScript
     patterns: ['typescript']
   - keyword: Java
@@ -27,7 +30,8 @@ keywords:
   - keyword: PHP
     patterns: ['(?<![a-zA-Z0-9])php(?![a-zA-Z0-9])']
   - keyword: Ruby
-    patterns: ['(?<![a-zA-Z0-9])ruby(?![a-zA-Z0-9])', 'ルビー',
+    aliases: ['ルビー']
+    patterns: ['(?<![a-zA-Z0-9])ruby(?![a-zA-Z0-9])',
                '(?<![a-zA-Z0-9])rails(?![a-zA-Z0-9])', '\.rb(?![a-zA-Z0-9])']
   - keyword: Go
     patterns: ['golang', 'go言語']
@@ -42,7 +46,8 @@ keywords:
   - keyword: Perl
     patterns: ['(?<![a-zA-Z0-9])perl(?![a-zA-Z0-9])', '\.pm(?![a-zA-Z0-9])']
   - keyword: Scratch
-    patterns: ['scratch', 'スクラッチ']
+    aliases: ['スクラッチ']
+    patterns: ['scratch']
   - keyword: HTML/CSS
     patterns: ['(?<![a-zA-Z0-9])html(?![a-zA-Z0-9])',
                '(?<![a-zA-Z0-9])css(?![a-zA-Z0-9])']
@@ -51,10 +56,15 @@ keywords:
                'mysql', 'postgresql']
 
   # --- tools / products ---
+  - keyword: CoderDojo
+    aliases: ['コーダー道場']
+    patterns: ['coderdojo']
   - keyword: WordPress
-    patterns: ['wordpress', 'ワードプレス', 'wordbench', 'wordcamp']
+    aliases: ['ワードプレス']
+    patterns: ['wordpress', 'wordbench', 'wordcamp']
   - keyword: kintone
-    patterns: ['kintone', 'キントーン']
+    aliases: ['キントーン']
+    patterns: ['kintone']
   - keyword: Photoshop
     patterns: ['photoshop', 'フォトショップ']
   - keyword: Illustrator
@@ -64,22 +74,27 @@ keywords:
   - keyword: Unity
     patterns: ['(?<![a-zA-Z0-9])unity(?![a-zA-Z0-9])']
   - keyword: Docker
+    aliases: ['ドッカー']
     patterns: ['docker']
   - keyword: Kubernetes
     patterns: ['kubernetes', '(?<![a-zA-Z0-9])k8s(?![a-zA-Z0-9])']
   - keyword: GitHub
+    aliases: ['ギットハブ']
     patterns: ['github', '(?<![a-zA-Z0-9])git(?![a-zA-Z0-9])']
   - keyword: Redmine
     patterns: ['redmine']
   - keyword: Excel
-    patterns: ['excel', 'エクセル']
+    aliases: ['エクセル']
+    patterns: ['excel']
   - keyword: Notion
     patterns: ['notion']
   - keyword: Raspberry Pi
-    patterns: ['raspberry\s*pi', 'ラズベリーパイ', 'ラズパイ']
+    aliases: ['ラズベリーパイ', 'ラズパイ']
+    patterns: ['raspberry\s*pi']
   - keyword: micro:bit
     patterns: ['micro:?bit', 'マイクロビット']
   - keyword: Arduino
+    aliases: ['アルデュイーノ']
     patterns: ['arduino']
   - keyword: M5Stack
     patterns: ['m5stack']
@@ -94,6 +109,7 @@ keywords:
   - keyword: Power Platform
     patterns: ['power\s*(?:platform|apps|automate|bi)']
   - keyword: SORACOM
+    aliases: ['ソラコム']
     patterns: ['soracom']
 
   # --- cloud ---
@@ -124,7 +140,8 @@ keywords:
   - keyword: ロボット
     patterns: ['ロボット', '(?<![a-zA-Z0-9])pepper(?![a-zA-Z0-9])']
   - keyword: Android
-    patterns: ['android', 'アンドロイド']
+    aliases: ['アンドロイド']
+    patterns: ['android']
   - keyword: iOS
     patterns: ['(?<![a-zA-Z0-9])ios(?![a-zA-Z0-9])', 'iphone', 'ipad']
   - keyword: Web制作
@@ -151,6 +168,7 @@ keywords:
   - keyword: 3Dプリンタ
     patterns: ['3dプリンタ']
   - keyword: Linux
+    aliases: ['リナックス']
     patterns: ['linux']
 
   # --- event style / atmosphere ---
